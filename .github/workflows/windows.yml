@@ -1,0 +1,36 @@
+name: Windows
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-latest
+    env:
+      MOBSYNC_RELEASE_REPO: ${{ github.repository }}
+      MOBSYNC_UPDATE_PUBLIC_KEY: ${{ vars.MOBSYNC_UPDATE_PUBLIC_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Test
+        run: cargo test --workspace --locked
+      - name: Build
+        run: cargo build --release --locked
+      - name: Package
+        shell: pwsh
+        run: |
+          $version = ((Get-Content Cargo.toml | Select-String '^version = "([^"]+)"$').Matches[0].Groups[1].Value)
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version") {
+            throw "Tag does not match the workspace version"
+          }
+          New-Item -ItemType Directory -Force artifacts
+          & "${env:ProgramFiles(x86)}\NSIS\makensis.exe" "/DVERSION=$version" "/DAPP_EXE=$pwd\target\release\mobsync.exe" "/DOUTPUT=$pwd\artifacts\MobSync-windows-x64-setup.exe" packaging/installer.nsi
+          if ($LASTEXITCODE -ne 0) { throw "Installer packaging failed" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MobSync-windows-x64
+          path: artifacts/*.exe
