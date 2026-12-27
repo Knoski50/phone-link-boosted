@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.2
+
+- Retained page layouts, scroll positions, and native controls. Hover and press animation now invalidate only their own controls.
+- Integrated the title bar with the adaptive gradient and requested native DWM elevation and rounded corners.
+- Reworked Overview with tactile action tiles and a larger phone illustration. Added interruptible page and scrolling transitions.
+- Added a two-second foreground launch animation using the existing MobSync branding, with device identity loaded in the background.
+- Modernized the Windows setup flow and added a location picker for new installs while retaining the signed update format and existing install locations.
+
 ## 0.1.1
 
 - Integrated window chrome, responsive sidebar, grouped notifications, and a unified transfer view.

@@ -234,6 +234,32 @@ pub fn download(
 }
 
 pub fn installed_exe(root: &Path) -> PathBuf {
+    use std::os::windows::ffi::OsStringExt;
+    use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_SZ};
+    let mut path = [0_u16; 1024];
+    let mut size = std::mem::size_of_val(&path) as u32;
+    let result = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            super::wide("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\MobSync")
+                .as_ptr(),
+            super::wide("InstallLocation").as_ptr(),
+            RRF_RT_REG_SZ,
+            std::ptr::null_mut(),
+            path.as_mut_ptr().cast(),
+            &mut size,
+        )
+    };
+    if result == 0 {
+        let len = path
+            .iter()
+            .position(|&unit| unit == 0)
+            .unwrap_or(path.len());
+        let directory = PathBuf::from(std::ffi::OsString::from_wide(&path[..len]));
+        if directory.is_absolute() {
+            return directory.join("MobSync.exe");
+        }
+    }
     root.join("Programs").join("MobSync.exe")
 }
 

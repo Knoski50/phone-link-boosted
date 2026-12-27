@@ -6,8 +6,8 @@ use std::{collections::VecDeque, fs, path::PathBuf};
 use windows_sys::Win32::{
     Graphics::Gdi::*,
     UI::{
-        Controls::{Dialogs::*, SetScrollInfo, DRAWITEMSTRUCT, ODS_FOCUS, ODS_SELECTED},
-        Input::KeyboardAndMouse::{GetFocus, SetFocus},
+        Controls::{Dialogs::*, DRAWITEMSTRUCT, ODS_FOCUS, ODS_SELECTED},
+        Input::KeyboardAndMouse::{GetFocus, ReleaseCapture, SetCapture},
         Shell::{BIF_NEWDIALOGSTYLE, BIF_RETURNONLYFSDIRS, BROWSEINFOW},
     },
 };
@@ -92,6 +92,7 @@ enum Work {
 }
 
 enum LocalWork {
+    Identity(Option<String>),
     Startup(bool, bool),
     Theme(bool),
     Discovery(Result<lan::Discovery, mdns_sd::Error>),
@@ -114,7 +115,15 @@ pub struct App {
     scroll: i32,
     height: i32,
     extent: i32,
-    visual: view::Visual,
+    layout: Option<std::rc::Rc<view::Layout>>,
+    retained: view::Retained,
+    splash: Option<view::Tween>,
+    splash_buffer: Option<view::FrameStore>,
+    scroll_motion: Option<(i32, i32, view::Tween)>,
+    scroll_drag: Option<i32>,
+    outgoing: Option<(std::rc::Rc<view::Layout>, i32)>,
+    pressed: Option<u16>,
+    press_tracks: Vec<(u16, f32, bool, view::Tween)>,
     slider: HWND,
     drop_registered: bool,
     dragging: bool,
@@ -156,13 +165,7 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(
-        hwnd: HWND,
-        icon: HICON,
-        root: PathBuf,
-        config: settings::Settings,
-        identity: Option<String>,
-    ) -> Self {
+    pub fn new(hwnd: HWND, icon: HICON, root: PathBuf, config: settings::Settings) -> Self {
         let (tx, rx) = mpsc::sync_channel(1);
         let (local_tx, local_rx) = mpsc::channel();
         Self {
@@ -174,7 +177,7 @@ impl App {
             },
             root,
             config,
-            identity,
+            identity: None,
             discovery: None,
             clipboard: Default::default(),
             clipboard_listening: false,
@@ -186,7 +189,15 @@ impl App {
             scroll: 0,
             height: 0,
             extent: 0,
-            visual: view::Visual::default(),
+            layout: None,
+            retained: view::Retained::default(),
+            splash: None,
+            splash_buffer: None,
+            scroll_motion: None,
+            scroll_drag: None,
+            outgoing: None,
+            pressed: None,
+            press_tracks: Vec::with_capacity(2),
             slider: ptr::null_mut(),
             drop_registered: false,
             dragging: false,
@@ -228,7 +239,13 @@ impl App {
         }
     }
 
-    pub unsafe fn initialize(&mut self) -> bool {
+    pub unsafe fn initialize(&mut self, foreground: bool) -> bool {
+        let root = self.root.clone();
+        self.local(move || LocalWork::Identity(identity::load_or_create(&root).ok()));
+        if foreground && self.config.animations {
+            self.splash = Some(view::Tween::new(2000));
+            SetTimer(self.hwnd, 3, 16, None);
+        }
         let tray = self.tray.add();
         self.sync_clipboard();
         self.sync_discovery();
@@ -298,6 +315,34 @@ impl App {
         )
     }
 
+    fn press_value(&self, id: u16, native: bool) -> f32 {
+        if !self.config.animations {
+            return f32::from(native);
+        }
+        self.press_tracks.iter().find(|track| track.0 == id).map_or(
+            f32::from(self.pressed == Some(id) || native),
+            |(_, from, down, tween)| {
+                if *down {
+                    from + (1.0 - from) * tween.value()
+                } else {
+                    let phase = (tween.elapsed() / 205.0).min(1.0);
+                    from * (1.0 - phase).powi(2) * (phase * 5.4).cos()
+                }
+            },
+        )
+    }
+
+    unsafe fn move_scrollbar(&mut self, y: i32, offset: i32) {
+        if let Some((track, thumb)) = self.scrollbar() {
+            let travel = (track.bottom - track.top - (thumb.bottom - thumb.top)).max(1);
+            let position = (y - offset - track.top).clamp(0, travel);
+            self.scroll = position * (self.extent - self.height) / travel;
+            self.position_controls();
+            self.redraw();
+            self.invalidate_controls();
+        }
+    }
+
     fn switch_value(&self, id: u16, on: bool) -> f32 {
         let end = f32::from(on);
         self.switching
@@ -345,6 +390,23 @@ impl App {
         DestroyWindow(self.hwnd);
     }
 
+    unsafe fn scroll_to(&mut self, target: i32) {
+        let target = target.clamp(0, (self.extent - self.height).max(0));
+        if target == self.scroll {
+            self.scroll_motion = None;
+            return;
+        }
+        if self.config.animations && IsWindowVisible(self.hwnd) != 0 && IsIconic(self.hwnd) == 0 {
+            self.scroll_motion = Some((self.scroll, target, view::Tween::new(175)));
+            SetTimer(self.hwnd, 3, 16, None);
+        } else {
+            self.scroll = target;
+            self.position_controls();
+            self.redraw();
+            self.invalidate_controls();
+        }
+    }
+
     unsafe fn show(&self) {
         ShowWindow(self.hwnd, SW_RESTORE);
         SetForegroundWindow(self.hwnd);
@@ -353,14 +415,22 @@ impl App {
 
     unsafe fn go(&mut self, page: u16, category: usize) {
         if self.page != page || self.category != category {
+            self.retain_page_scroll();
+            let outgoing = self.layout.clone().map(|layout| (layout, self.scroll));
+            self.scroll_motion = None;
             self.prior_page = self.page;
             self.prior_category = self.category;
             self.selector = None;
             self.dismiss_animation = None;
             self.animate(true);
+            self.outgoing = if self.transition.is_some() {
+                outgoing
+            } else {
+                None
+            };
             self.page = page;
             self.category = category;
-            self.scroll = 0;
+            self.scroll = self.page_scroll(page, category);
             if page == SETTINGS && category == 6 {
                 if let Some(discovery) = &self.discovery {
                     self.lan_status = format!(
@@ -775,6 +845,7 @@ impl App {
             _ => {}
         }
         if before != self.base_theme() {
+            frame::apply(self.hwnd, self.is_dark());
             self.old_theme = Some(current_colors);
             self.animate(false);
         }
@@ -883,6 +954,12 @@ impl App {
                 if self.config.close_to_tray && self.tray.managed {
                     KillTimer(self.hwnd, 3);
                     self.transition = None;
+                    self.splash = None;
+                    self.splash_buffer = None;
+                    self.scroll_motion = None;
+                    self.outgoing = None;
+                    self.pressed = None;
+                    self.press_tracks.clear();
                     self.hover_tracks.clear();
                     self.dismiss_animation = None;
                     self.pointer = None;
@@ -897,6 +974,12 @@ impl App {
                 if w as u32 == SIZE_MINIMIZED {
                     KillTimer(self.hwnd, 3);
                     self.transition = None;
+                    self.splash = None;
+                    self.splash_buffer = None;
+                    self.scroll_motion = None;
+                    self.outgoing = None;
+                    self.pressed = None;
+                    self.press_tracks.clear();
                     self.hover_tracks.clear();
                     self.dismiss_animation = None;
                     self.pointer = None;
@@ -906,9 +989,15 @@ impl App {
                         ShowWindow(self.hwnd, SW_HIDE);
                     }
                 } else {
+                    frame::apply(self.hwnd, self.is_dark());
                     self.rebuild();
                 }
             }
+            WM_ACTIVATE => {
+                frame::appearance(self.hwnd, self.is_dark(), w & 0xffff != 0);
+                return None;
+            }
+            WM_DWMCOMPOSITIONCHANGED => frame::apply(self.hwnd, self.is_dark()),
             WM_DPICHANGED => {
                 self.dpi = (w & 0xffff) as i32;
                 let suggested = &*(l as *const RECT);
@@ -938,27 +1027,73 @@ impl App {
                 return None;
             }
             WM_DRAWITEM => return Some(self.draw_button(&*(l as *const DRAWITEMSTRUCT)) as isize),
-            WM_VSCROLL => {
-                let command = (w & 0xffff) as i32;
-                let mut info: SCROLLINFO = std::mem::zeroed();
-                info.cbSize = std::mem::size_of::<SCROLLINFO>() as u32;
-                info.fMask = SIF_TRACKPOS;
-                GetScrollInfo(self.hwnd, SB_VERT, &mut info);
-                self.scroll = match command {
-                    SB_LINEUP => self.scroll - 48,
-                    SB_LINEDOWN => self.scroll + 48,
-                    SB_PAGEUP => self.scroll - self.height,
-                    SB_PAGEDOWN => self.scroll + self.height,
-                    SB_THUMBPOSITION | SB_THUMBTRACK => info.nTrackPos,
-                    SB_TOP => 0,
-                    SB_BOTTOM => self.extent,
-                    _ => self.scroll,
-                };
-                self.rebuild();
+            WM_LBUTTONDOWN => {
+                if self.splash.take().is_some() {
+                    self.splash_buffer = None;
+                    self.position_controls();
+                    self.redraw();
+                    self.invalidate_controls();
+                    return Some(0);
+                }
+                if let Some((track, thumb)) = self.scrollbar() {
+                    let point = POINT {
+                        x: (l as i16) as i32,
+                        y: ((l >> 16) as i16) as i32,
+                    };
+                    if PtInRect(&track, point) != 0 {
+                        let offset = if PtInRect(&thumb, point) != 0 {
+                            point.y - thumb.top
+                        } else {
+                            (thumb.bottom - thumb.top) / 2
+                        };
+                        self.scroll_drag = Some(offset);
+                        self.scroll_motion = None;
+                        SetCapture(self.hwnd);
+                        self.move_scrollbar(point.y, offset);
+                        return Some(0);
+                    }
+                }
+                return None;
+            }
+            WM_MOUSEMOVE if self.scroll_drag.is_some() => {
+                self.move_scrollbar(((l >> 16) as i16) as i32, self.scroll_drag.unwrap())
+            }
+            WM_LBUTTONUP if self.scroll_drag.take().is_some() => {
+                ReleaseCapture();
+                self.redraw();
+            }
+            WM_CAPTURECHANGED => {
+                if self.scroll_drag.take().is_some() {
+                    self.redraw();
+                }
             }
             WM_MOUSEWHEEL => {
-                self.scroll -= ((w >> 16) as i16 as i32) * 48 / 120;
-                self.rebuild();
+                let delta = -((w >> 16) as i16 as i32) * 62 / 120;
+                let target = self
+                    .scroll_motion
+                    .as_ref()
+                    .map_or(self.scroll, |(_, to, _)| *to)
+                    + delta;
+                self.scroll_to(target);
+            }
+            WM_KEYDOWN if w == 27 && self.splash.take().is_some() => {
+                self.splash_buffer = None;
+                self.position_controls();
+                self.redraw();
+                self.invalidate_controls();
+            }
+            WM_KEYDOWN => {
+                use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+                    VK_END, VK_HOME, VK_NEXT, VK_PRIOR,
+                };
+                let target = match w as u16 {
+                    VK_HOME => 0,
+                    VK_END => self.extent,
+                    VK_PRIOR => self.scroll - self.height + view::TITLE,
+                    VK_NEXT => self.scroll + self.height - view::TITLE,
+                    _ => return None,
+                };
+                self.scroll_to(target);
             }
             WM_COMMAND if (w >> 16) == 0 => {
                 self.command(w as u16);
@@ -1006,11 +1141,37 @@ impl App {
             }
             WM_TIMER if w == 3 => {
                 let visible = IsWindowVisible(self.hwnd) != 0 && IsIconic(self.hwnd) == 0;
+                let repaint = self.transition.is_some()
+                    || self.dismiss_animation.is_some()
+                    || self.splash.is_some()
+                    || self.scroll_motion.is_some();
+                let theme_changed = self.old_theme.is_some();
+                if let Some((id, _)) = self.switching {
+                    self.invalidate_control(id);
+                }
+                if let Some((from, to, tween)) = &self.scroll_motion {
+                    let value = if visible { tween.value() } else { 1.0 };
+                    self.scroll = (*from as f32 + (*to - *from) as f32 * value).round() as i32;
+                    if value >= 1.0 {
+                        self.scroll_motion = None;
+                    }
+                    self.position_controls();
+                    self.invalidate_controls();
+                }
+                for (id, _, _, _) in &self.press_tracks {
+                    self.invalidate_control(*id);
+                }
+                self.press_tracks
+                    .retain(|track| visible && track.3.value() < 1.0);
+                for (id, _, _, _) in &self.hover_tracks {
+                    self.invalidate_control(*id);
+                }
                 self.hover_tracks
                     .retain(|track| track.3.value() < 1.0 && visible);
                 if self.animation_value() >= 1.0 || !visible {
                     self.transition = None;
                     self.page_motion = false;
+                    self.outgoing = None;
                     self.prior_page = self.page;
                     self.prior_category = self.category;
                     self.old_theme = None;
@@ -1024,13 +1185,53 @@ impl App {
                     self.dismiss_animation = None;
                     self.rebuild();
                 }
+                if self
+                    .splash
+                    .as_ref()
+                    .is_some_and(|tween| tween.elapsed() >= 2000.0 || !visible)
+                {
+                    self.splash = None;
+                    self.splash_buffer = None;
+                    self.position_controls();
+                    self.invalidate_controls();
+                }
                 if self.transition.is_none()
                     && self.hover_tracks.is_empty()
+                    && self.press_tracks.is_empty()
                     && self.dismiss_animation.is_none()
+                    && self.splash.is_none()
+                    && self.scroll_motion.is_none()
                 {
                     KillTimer(self.hwnd, 3);
                 }
-                self.redraw();
+                if repaint {
+                    self.redraw();
+                }
+                if theme_changed {
+                    self.invalidate_controls();
+                }
+            }
+            view::PRESS => {
+                let id = w as u16;
+                let down = l != 0;
+                if (self.pressed == Some(id)) != down {
+                    let from = self.press_value(id, false);
+                    self.pressed = if down { Some(id) } else { None };
+                    self.press_tracks.retain(|track| track.0 != id);
+                    if self.config.animations
+                        && IsWindowVisible(self.hwnd) != 0
+                        && IsIconic(self.hwnd) == 0
+                    {
+                        self.press_tracks.push((
+                            id,
+                            from,
+                            down,
+                            view::Tween::new(if down { 95 } else { 205 }),
+                        ));
+                        SetTimer(self.hwnd, 3, 16, None);
+                    }
+                    self.invalidate_control(id);
+                }
             }
             view::HOVER => {
                 let id = w as u16;
@@ -1055,7 +1256,7 @@ impl App {
                         self.hover_tracks.push((id, old, on, view::Tween::new(135)));
                         SetTimer(self.hwnd, 3, 16, None);
                     }
-                    self.redraw();
+                    self.invalidate_control(id);
                 }
             }
             DRAG_STATE => {
@@ -1106,6 +1307,7 @@ impl App {
             LOCAL_WORK => {
                 while let Ok(work) = self.local_rx.try_recv() {
                     match work {
+                        LocalWork::Identity(identity) => self.identity = identity,
                         LocalWork::Startup(enabled, ok) => {
                             self.startup_busy = false;
                             if ok {
@@ -1117,6 +1319,7 @@ impl App {
                         LocalWork::Theme(dark) => {
                             let prior = self.base_theme();
                             self.system_dark = dark;
+                            frame::apply(self.hwnd, self.is_dark());
                             self.theme_pending = false;
                             if prior != self.base_theme() {
                                 self.old_theme = Some(prior);

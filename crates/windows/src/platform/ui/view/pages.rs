@@ -20,6 +20,7 @@ impl App {
         visual.body = body;
         let mut l = Layout {
             v: visual,
+            width,
             x: body + 24 + (width - body - 48 - w).max(0) / 2,
             y: TITLE + 24,
             w,
@@ -113,13 +114,16 @@ impl App {
         let mock = self.config.mock;
         l.line("Overview", 3, Ink::Text, 47);
         let y = l.y;
-        l.surface(rect(x, y, w, if mock { 188 } else { 178 }));
+        let graphic = (w / 3).clamp(118, 197);
+        let left = x + graphic + 27;
+        let room = w - graphic - 43;
+        l.surface(rect(x, y, w, 202));
         l.v.items
-            .push(Item::Phone(rect(x + 17, y + 17, 96, 128), mock));
+            .push(Item::Phone(rect(x + 15, y + 17, graphic, 168), mock));
         l.text(
-            rect(x + 131, y + 19, w - 146, 22),
+            rect(left, y + 20, room, 23),
             if mock {
-                "DEMO DEVICE · DISCONNECTED"
+                "DEMO DEVICE  ·  DISCONNECTED"
             } else {
                 "DISCONNECTED"
             },
@@ -128,7 +132,7 @@ impl App {
             false,
         );
         l.text(
-            rect(x + 131, y + 43, w - 147, 40),
+            rect(left, y + 47, room, 42),
             if mock {
                 "Studio phone"
             } else {
@@ -139,11 +143,11 @@ impl App {
             false,
         );
         l.text(
-            rect(x + 132, y + 86, w - 150, 39),
+            rect(left, y + 92, room, 43),
             if mock {
-                "Example Android   ·   LAN   ·   Wi-Fi"
+                "Example Android  ·  LAN  ·  Wi-Fi"
             } else {
-                "Secure phone pairing will be available in a future release."
+                "Connect an Android phone when pairing becomes available."
             },
             1,
             Ink::Muted,
@@ -151,38 +155,48 @@ impl App {
         );
         if mock {
             l.text(
-                rect(x + 132, y + 117, 155, 22),
+                rect(left, y + 123, room, 23),
                 "80% · Charging",
                 1,
                 Ink::Text,
                 false,
             );
-            l.meter(rect(x + 132, y + 149, w - 157, 7), 1, 0.8);
+            l.meter(rect(left, y + 151, room, 8), 1, 0.8);
             l.text(
-                rect(x + 132, y + 162, w - 152, 24),
+                rect(left, y + 169, room, 26),
                 "42 GB free  ·  Last sync 09:42 (demo)",
                 0,
                 Ink::Muted,
                 false,
             );
         } else {
-            l.action(x + 131, y + 127, 128, CATEGORY + 2, "My device", false);
+            l.action(left, y + 146, 118, CATEGORY + 2, "My device", false);
         }
-        l.y += if mock { 204 } else { 194 };
-        l.action(x, l.y, 117, SEND, "Send files", true);
-        l.action(
-            x + 126,
-            l.y,
-            175,
+        l.y += 217;
+        let half = (w - 10) / 2;
+        l.button(
+            rect(x, l.y, half, 62),
+            SEND,
+            "Send files",
+            "⇧",
+            Style::Tile(true),
+            false,
+            false,
+        );
+        l.button(
+            rect(x + half + 10, l.y, w - half - 10, 62),
             PAUSE,
             if self.config.clipboard_paused {
                 "Resume clipboard"
             } else {
                 "Pause clipboard"
             },
+            "▤",
+            Style::Tile(false),
+            false,
             false,
         );
-        l.y += 45;
+        l.y += 71;
         l.section("Active notifications");
         let apps = self.visible_apps();
         if apps.is_empty() {
@@ -242,7 +256,7 @@ impl App {
         );
         l.action(x + 75, y + 77, 113, SEND, "Choose files", true);
         l.action(x + 196, y + 77, 123, SEND_FOLDER, "Choose folder", false);
-        l.y += 133;
+        l.y += 141;
         l.line("Transfers", 2, Ink::Text, 34);
         if self.staged.is_empty() && !self.config.mock {
             l.line("Your transfer queue is empty.", 1, Ink::Muted, 41);

@@ -1,4 +1,5 @@
 mod clipboard;
+mod frame;
 mod identity;
 mod lan;
 mod settings;
@@ -83,7 +84,7 @@ pub fn run() {
             return;
         };
         let start_minimized = config.start_minimized;
-        let identity = identity::load_or_create(&root);
+
         let instance = GetModuleHandleW(ptr::null());
         let icon = LoadIconW(instance, 1_usize as *const u16);
         let mut class: WNDCLASSEXW = std::mem::zeroed();
@@ -104,7 +105,7 @@ pub fn run() {
             0,
             class_name.as_ptr(),
             wide("MobSync").as_ptr(),
-            WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN | WS_VSCROLL,
+            WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
             CW_USEDEFAULT,
             CW_USEDEFAULT,
             1024,
@@ -119,20 +120,25 @@ pub fn run() {
             alert("MobSync could not open its window.");
             return;
         }
-        let state = Box::new(RefCell::new(ui::App::new(
-            window,
-            icon,
-            root,
-            config,
-            identity.ok(),
-        )));
+        let state = Box::new(RefCell::new(ui::App::new(window, icon, root, config)));
         SetWindowLongPtrW(
             window,
             GWLP_USERDATA,
             (&*state as *const RefCell<ui::App>) as isize,
         );
         let background = argument.as_deref() == Some(OsStr::new("--background"));
-        let tray = state.borrow_mut().initialize();
+        let dark = state.borrow().is_dark();
+        frame::apply(window, dark);
+        SetWindowPos(
+            window,
+            ptr::null_mut(),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+        );
+        let tray = state.borrow_mut().initialize(!background);
         if !background || !start_minimized {
             ShowWindow(window, SW_SHOW);
         } else if !tray {
@@ -168,11 +174,11 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
         }
         return 0;
     }
+    if message == WM_NCACTIVATE {
+        // Let the compositor update activation without painting a stock caption.
+        return DefWindowProcW(window, message, w, -1);
+    }
     if message == WM_NCHITTEST {
-        let native = DefWindowProcW(window, message, w, l);
-        if native != HTCLIENT as isize {
-            return native;
-        }
         let mut p = POINT {
             x: (l as i16) as i32,
             y: ((l >> 16) as i16) as i32,

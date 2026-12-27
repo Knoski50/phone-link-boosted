@@ -1,5 +1,10 @@
 use super::*;
-use std::time::Instant;
+use std::{
+    collections::BTreeMap,
+    hash::{Hash, Hasher},
+    rc::Rc,
+    time::Instant,
+};
 use windows_sys::Win32::{
     Graphics::Dwm::DwmGetColorizationColor,
     UI::{
@@ -9,6 +14,7 @@ use windows_sys::Win32::{
 };
 
 pub(super) const TITLE: i32 = 46;
+pub(super) const PRESS: u32 = WM_APP + 19;
 pub(super) const HOVER: u32 = WM_APP + 18;
 
 type Color = u32;
@@ -144,6 +150,7 @@ enum Style {
     Caption,
     Plain,
     Primary,
+    Tile(bool),
     Switch(bool),
     Choice,
 }
@@ -156,10 +163,9 @@ struct Action {
     fixed: bool,
     active: bool,
     style: Style,
-    handle: HWND,
 }
 enum Item {
-    Text(RECT, String, usize, Ink, bool),
+    Text(RECT, Vec<u16>, usize, Ink, bool),
     Surface(RECT, bool),
     Badge(RECT, String),
     Rule(RECT),
@@ -172,24 +178,40 @@ enum Item {
 pub(super) struct Visual {
     items: Vec<Item>,
     actions: Vec<Action>,
-    fonts: [HFONT; 5],
-    font_dpi: i32,
     aside: i32,
     body: i32,
     slider_area: Option<RECT>,
     dismiss_region: Option<RECT>,
 }
 
-impl Drop for Visual {
+#[derive(Default)]
+pub(super) struct Retained {
+    layouts: BTreeMap<(u16, usize), (u64, Rc<Layout>)>,
+    controls: BTreeMap<u16, NativeButton>,
+    scroll: BTreeMap<(u16, usize), i32>,
+    fonts: [HFONT; 5],
+    font_dpi: i32,
+    tooltip: HWND,
+    backdrop_ready: bool,
+}
+struct NativeButton {
+    hwnd: HWND,
+    area: RECT,
+    label: String,
+    visible: bool,
+    _tooltip_text: Option<Vec<u16>>,
+}
+
+impl Drop for Retained {
     fn drop(&mut self) {
-        unsafe {
-            for action in &self.actions {
-                if !action.handle.is_null() {
-                    DestroyWindow(action.handle);
-                }
+        if !self.tooltip.is_null() && unsafe { IsWindow(self.tooltip) } != 0 {
+            unsafe {
+                DestroyWindow(self.tooltip);
             }
-            for &font in &self.fonts {
-                if !font.is_null() {
+        }
+        for font in self.fonts {
+            if !font.is_null() {
+                unsafe {
                     DeleteObject(font);
                 }
             }
@@ -221,7 +243,9 @@ impl Default for FrameStore {
 
 impl FrameStore {
     unsafe fn canvas(&mut self, screen: HDC, w: i32, h: i32) -> HDC {
-        if self.size != (w, h) {
+        if self.size.0 < w || self.size.1 < h {
+            let w = (((w + 63) / 64) * 64).max(self.size.0);
+            let h = (((h + 63) / 64) * 64).max(self.size.1);
             self.release();
             self.dc = CreateCompatibleDC(screen);
             self.image = CreateCompatibleBitmap(screen, w, h);
@@ -310,8 +334,11 @@ impl Tween {
             milliseconds,
         }
     }
+    pub(super) fn elapsed(&self) -> f32 {
+        self.started.elapsed().as_secs_f32() * 1000.0
+    }
     pub(super) fn value(&self) -> f32 {
-        let t = (self.started.elapsed().as_secs_f32() * 1000.0 / self.milliseconds as f32).min(1.0);
+        let t = (self.elapsed() / self.milliseconds as f32).min(1.0);
         1.0 - (1.0 - t).powi(3)
     }
 }
@@ -330,17 +357,22 @@ fn shift(mut area: RECT, y: i32) -> RECT {
     area
 }
 
-struct Layout {
-    v: Visual,
+pub(super) struct Layout {
+    pub(super) v: Visual,
+    width: i32,
     x: i32,
     y: i32,
     w: i32,
 }
 impl Layout {
     fn text(&mut self, area: RECT, value: impl Into<String>, size: usize, ink: Ink, fixed: bool) {
-        self.v
-            .items
-            .push(Item::Text(area, value.into(), size, ink, fixed));
+        self.v.items.push(Item::Text(
+            area,
+            wide(Into::<String>::into(value)),
+            size,
+            ink,
+            fixed,
+        ));
     }
     fn line(&mut self, value: impl Into<String>, size: usize, ink: Ink, h: i32) {
         self.text(rect(self.x, self.y, self.w, h), value, size, ink, false);
@@ -367,7 +399,6 @@ impl Layout {
             fixed,
             active,
             style,
-            handle: ptr::null_mut(),
         });
     }
     fn action(&mut self, x: i32, y: i32, w: i32, id: u16, label: &str, primary: bool) {
@@ -443,6 +474,7 @@ impl Layout {
 }
 
 mod pages;
+mod splash;
 
 impl App {
     pub(super) fn px(&self, value: i32) -> i32 {
@@ -462,12 +494,16 @@ impl App {
         }
     }
 
-    pub(super) fn base_theme(&self) -> Theme {
-        let dark = match self.config.theme {
+    pub fn is_dark(&self) -> bool {
+        match self.config.theme {
             settings::ThemeMode::System => self.system_dark,
             settings::ThemeMode::Dark => true,
             settings::ThemeMode::Light => false,
-        };
+        }
+    }
+
+    pub(super) fn base_theme(&self) -> Theme {
+        let dark = self.is_dark();
         palette(
             dark,
             if self.config.follow_accent {
@@ -484,6 +520,91 @@ impl App {
         })
     }
 
+    fn layout_stamp(&self, width: i32, height: i32) -> u64 {
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        (width, height).hash(&mut h);
+        self.status.hash(&mut h);
+        let c = &self.config;
+        match (self.page, self.category) {
+            (OVERVIEW, _) => {
+                c.clipboard_paused.hash(&mut h);
+                self.notification_stamp(&mut h);
+            }
+            (FILES, _) => {
+                (self.dragging, self.history, c.mock).hash(&mut h);
+                self.staged.hash(&mut h);
+                std::mem::discriminant(&self.demo_transfer).hash(&mut h);
+            }
+            (NOTIFICATIONS, _) => {
+                self.notification_stamp(&mut h);
+                self.dismiss_animation
+                    .as_ref()
+                    .map(|(id, _)| *id)
+                    .hash(&mut h);
+            }
+            (SETTINGS, 0) => (
+                self.startup,
+                c.start_minimized,
+                c.minimize_to_tray,
+                c.close_to_tray,
+            )
+                .hash(&mut h),
+            (SETTINGS, 1) => {
+                (
+                    self.selector,
+                    c.follow_accent,
+                    c.custom_accent,
+                    c.gradient,
+                    c.animations,
+                )
+                    .hash(&mut h);
+                std::mem::discriminant(&c.theme).hash(&mut h);
+            }
+            (SETTINGS, 2) => c.mock.hash(&mut h),
+            (SETTINGS, 3) => (c.discover_lan, c.remote_allowed).hash(&mut h),
+            (SETTINGS, 4) => (c.clipboard_paused, c.sensitive_filter, &c.downloads).hash(&mut h),
+            (SETTINGS, 5) => {
+                (self.selector, c.desktop_notifications, c.dismissal_sync).hash(&mut h);
+                self.notification_stamp(&mut h);
+            }
+            _ => {
+                (
+                    self.busy,
+                    self.progress,
+                    self.diagnostics,
+                    self.clipboard_seen,
+                    self.identity.is_some(),
+                    c.mock,
+                )
+                    .hash(&mut h);
+                (&self.latest, &self.update_status, &self.lan_status).hash(&mut h);
+                if let Some(offer) = &self.offer {
+                    (&offer.version, &offer.notes).hash(&mut h);
+                }
+            }
+        }
+        h.finish()
+    }
+
+    fn notification_stamp(&self, h: &mut impl Hasher) {
+        (self.config.mock, self.dismissed, &self.config.excluded_apps).hash(h);
+        std::mem::discriminant(&self.config.notification_mode).hash(h);
+    }
+
+    pub(super) fn retain_page_scroll(&mut self) {
+        self.retained
+            .scroll
+            .insert((self.page, self.category), self.scroll);
+    }
+
+    pub(super) fn page_scroll(&self, page: u16, category: usize) -> i32 {
+        self.retained
+            .scroll
+            .get(&(page, category))
+            .copied()
+            .unwrap_or(0)
+    }
+
     pub(super) unsafe fn rebuild(&mut self) {
         let mut client = RECT::default();
         GetClientRect(self.hwnd, &mut client);
@@ -492,42 +613,33 @@ impl App {
         }
         let width = client.right * 96 / self.dpi;
         self.height = client.bottom * 96 / self.dpi;
-        let mut layout = self.layout(width, self.height);
-        self.extent = layout.y;
-        self.scroll = self.scroll.clamp(0, (self.extent - self.height).max(0));
-        let scroll = SCROLLINFO {
-            cbSize: std::mem::size_of::<SCROLLINFO>() as u32,
-            fMask: SIF_RANGE | SIF_PAGE | SIF_POS,
-            nMin: 0,
-            nMax: self.extent - TITLE - 1,
-            nPage: (self.height - TITLE).max(0) as u32,
-            nPos: self.scroll,
-            nTrackPos: 0,
-        };
-        SetScrollInfo(self.hwnd, SB_VERT, &scroll, 1);
-        let mut updated = RECT::default();
-        GetClientRect(self.hwnd, &mut updated);
-        if updated.right != client.right {
-            PostMessageW(self.hwnd, WM_SIZE, 0, 0);
-        }
-
-        let instance = GetModuleHandleW(ptr::null());
-        let focus = GetFocus();
-        let focus_id = self
-            .visual
-            .actions
-            .iter()
-            .find(|a| a.handle == focus)
-            .map(|a| a.id);
-        if self.visual.font_dpi == self.dpi {
-            std::mem::swap(&mut layout.v.fonts, &mut self.visual.fonts);
+        let key = (self.page, self.category);
+        let stamp = self.layout_stamp(width, self.height);
+        let existing = self
+            .retained
+            .layouts
+            .get(&key)
+            .filter(|(cached, _)| *cached == stamp);
+        self.layout = Some(if let Some((_, layout)) = existing {
+            layout.clone()
         } else {
-            for (slot, (size, weight)) in [(13, 400), (15, 500), (19, 600), (31, 600), (19, 400)]
+            let layout = Rc::new(self.layout(width, self.height));
+            self.retained.layouts.insert(key, (stamp, layout.clone()));
+            layout
+        });
+        self.extent = self.layout.as_ref().unwrap().y;
+        self.scroll = self.scroll.clamp(0, (self.extent - self.height).max(0));
+        if self.retained.font_dpi != self.dpi {
+            for (slot, (size, weight)) in [(13, 400), (15, 550), (20, 600), (34, 650), (20, 400)]
                 .into_iter()
                 .enumerate()
             {
-                layout.v.fonts[slot] = CreateFontW(
-                    -self.px(size),
+                let font = &mut self.retained.fonts[slot];
+                if !font.is_null() {
+                    DeleteObject(*font);
+                }
+                *font = CreateFontW(
+                    -size * self.dpi / 96,
                     0,
                     0,
                     0,
@@ -543,74 +655,187 @@ impl App {
                     wide(if slot == 4 {
                         "Segoe UI Symbol"
                     } else {
-                        "Segoe UI"
+                        "Segoe UI Variable Text"
                     })
                     .as_ptr(),
                 );
             }
+            self.retained.font_dpi = self.dpi;
         }
-        layout.v.font_dpi = self.dpi;
-        for a in &mut layout.v.actions {
-            let area = self.physical(a.area, a.fixed);
-            let visible = (a.fixed || area.top >= self.px(TITLE)) && area.bottom <= client.bottom;
-            if let Some(old) = self
-                .visual
-                .actions
-                .iter_mut()
-                .find(|old| old.id == a.id && !old.handle.is_null())
+        self.position_controls();
+        self.redraw();
+        self.invalidate_controls();
+    }
+
+    unsafe fn ensure_tooltip(&mut self, instance: HINSTANCE) {
+        use windows_sys::Win32::UI::Controls::*;
+        if self.retained.tooltip.is_null() {
+            let classes = INITCOMMONCONTROLSEX {
+                dwSize: std::mem::size_of::<INITCOMMONCONTROLSEX>() as u32,
+                dwICC: ICC_WIN95_CLASSES,
+            };
+            InitCommonControlsEx(&classes);
+            self.retained.tooltip = CreateWindowExW(
+                WS_EX_TOPMOST,
+                TOOLTIPS_CLASSW,
+                ptr::null(),
+                WS_POPUP | TTS_NOPREFIX,
+                CW_USEDEFAULT,
+                CW_USEDEFAULT,
+                CW_USEDEFAULT,
+                CW_USEDEFAULT,
+                self.hwnd,
+                ptr::null_mut(),
+                instance,
+                ptr::null(),
+            );
+        }
+    }
+
+    pub(super) unsafe fn position_controls(&mut self) {
+        let Some(layout) = self.layout.clone() else {
+            return;
+        };
+        let mut client = RECT::default();
+        GetClientRect(self.hwnd, &mut client);
+        let instance = GetModuleHandleW(ptr::null());
+        self.retained.backdrop_ready = false;
+        self.ensure_tooltip(instance);
+        let tooltip = self.retained.tooltip;
+        let owner = self.hwnd;
+        let splash = self.splash.is_some();
+        for (id, control) in &mut self.retained.controls {
+            if control.visible
+                && ((splash && !(CAP_MIN..=CAP_CLOSE).contains(id))
+                    || !layout.v.actions.iter().any(|action| action.id == *id))
             {
-                a.handle = std::mem::replace(&mut old.handle, ptr::null_mut());
-                if old.label != a.label {
-                    SetWindowTextW(a.handle, wide(&a.label).as_ptr());
-                }
-            } else if visible {
-                a.handle = CreateWindowExW(
+                SetWindowPos(
+                    control.hwnd,
+                    ptr::null_mut(),
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE
+                        | SWP_NOSIZE
+                        | SWP_NOZORDER
+                        | SWP_NOACTIVATE
+                        | SWP_NOREDRAW
+                        | SWP_HIDEWINDOW,
+                );
+                control.visible = false;
+            }
+        }
+        for action in &layout.v.actions {
+            let area = self.physical(action.area, action.fixed);
+            let visible = (!splash || matches!(action.style, Style::Caption))
+                && (action.fixed || area.top >= self.px(TITLE))
+                && area.bottom <= client.bottom;
+            if !visible && !self.retained.controls.contains_key(&action.id) {
+                continue;
+            }
+            let control = self.retained.controls.entry(action.id).or_insert_with(|| {
+                let hwnd = CreateWindowExW(
                     0,
                     wide("BUTTON").as_ptr(),
-                    wide(&a.label).as_ptr(),
+                    wide(&action.label).as_ptr(),
                     WS_CHILD | WS_TABSTOP | BS_OWNERDRAW as u32,
                     0,
                     0,
                     1,
                     1,
                     self.hwnd,
-                    a.id as usize as HMENU,
+                    action.id as usize as HMENU,
                     instance,
                     ptr::null(),
                 );
-                if !a.handle.is_null() {
-                    SetWindowSubclass(a.handle, Some(action_proc), 1, 0);
+                if !hwnd.is_null() {
+                    SetWindowSubclass(hwnd, Some(action_proc), 1, 0);
                 }
+                let tooltip_text = if !tooltip.is_null()
+                    && !hwnd.is_null()
+                    && matches!(action.style, Style::Nav | Style::Caption)
+                {
+                    Some(add_tooltip(tooltip, owner, hwnd, &action.label))
+                } else {
+                    None
+                };
+                NativeButton {
+                    hwnd,
+                    area: RECT::default(),
+                    label: action.label.clone(),
+                    visible: false,
+                    _tooltip_text: tooltip_text,
+                }
+            });
+            if control.hwnd.is_null() {
+                continue;
             }
-            if !a.handle.is_null() {
+            if control.label != action.label {
+                SetWindowTextW(control.hwnd, wide(&action.label).as_ptr());
+                control.label.clone_from(&action.label);
+            }
+            let old = control.area;
+            if (old.left, old.top, old.right, old.bottom)
+                != (area.left, area.top, area.right, area.bottom)
+                || control.visible != visible
+            {
                 SetWindowPos(
-                    a.handle,
+                    control.hwnd,
                     ptr::null_mut(),
                     area.left,
                     area.top,
                     area.right - area.left,
                     area.bottom - area.top,
-                    SWP_NOZORDER
-                        | SWP_NOACTIVATE
+                    SWP_NOACTIVATE
+                        | SWP_NOZORDER
+                        | SWP_NOREDRAW
                         | if visible {
                             SWP_SHOWWINDOW
                         } else {
                             SWP_HIDEWINDOW
                         },
                 );
-                if visible && focus_id == Some(a.id) {
-                    SetFocus(a.handle);
-                }
+                control.area = area;
+                control.visible = visible;
             }
         }
-        self.visual = layout.v;
         self.place_slider(instance, client.bottom);
-        self.redraw();
+    }
+
+    pub(super) unsafe fn invalidate_controls(&self) {
+        for control in self
+            .retained
+            .controls
+            .values()
+            .filter(|control| control.visible)
+        {
+            InvalidateRect(control.hwnd, ptr::null(), 0);
+        }
+        if !self.slider.is_null() && IsWindowVisible(self.slider) != 0 {
+            InvalidateRect(self.slider, ptr::null(), 0);
+        }
+    }
+
+    pub(super) unsafe fn invalidate_control(&self, id: u16) {
+        if let Some(control) = self
+            .retained
+            .controls
+            .get(&id)
+            .filter(|control| control.visible)
+        {
+            InvalidateRect(control.hwnd, ptr::null(), 0);
+        }
     }
 
     unsafe fn place_slider(&mut self, instance: HINSTANCE, bottom: i32) {
         use windows_sys::Win32::UI::Controls::*;
-        let position = self.visual.slider_area.map(|r| self.physical(r, false));
+        let position = self
+            .layout
+            .as_ref()
+            .and_then(|layout| layout.v.slider_area)
+            .filter(|_| self.splash.is_none())
+            .map(|r| self.physical(r, false));
         let Some(r) = position.filter(|r| r.top >= self.px(TITLE) && r.bottom <= bottom) else {
             if !self.slider.is_null() {
                 ShowWindow(self.slider, SW_HIDE);
@@ -648,7 +873,7 @@ impl App {
             r.top,
             r.right - r.left,
             r.bottom - r.top,
-            SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+            SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW | SWP_SHOWWINDOW,
         );
     }
 
@@ -658,8 +883,42 @@ impl App {
                 self.hwnd,
                 ptr::null(),
                 ptr::null_mut(),
-                RDW_INVALIDATE | RDW_ALLCHILDREN,
+                RDW_INVALIDATE | RDW_NOCHILDREN,
             );
+        }
+    }
+
+    pub(super) fn scrollbar(&self) -> Option<(RECT, RECT)> {
+        if self.extent <= self.height {
+            return None;
+        }
+        let layout = self.layout.as_ref()?;
+        let width = layout.width;
+        let top = TITLE + 10;
+        let available = (self.height - top - 10).max(1);
+        let size = (available * self.height / self.extent)
+            .clamp(1, available)
+            .max(29.min(available));
+        let travel = available - size;
+        let offset = travel * self.scroll / (self.extent - self.height);
+        Some((
+            self.physical(rect(width - 22, top, 14, available), true),
+            self.physical(rect(width - 14, top + offset, 4, size), true),
+        ))
+    }
+
+    unsafe fn paint_scrollbar(&self, dc: HDC, t: Theme) {
+        if let Some((_, thumb)) = self.scrollbar() {
+            let tone = mix(
+                t.raised,
+                t.muted,
+                if self.scroll_drag.is_some() {
+                    0.8
+                } else {
+                    0.35
+                },
+            );
+            round(dc, thumb, tone, tone, self.px(4));
         }
     }
 
@@ -672,21 +931,31 @@ impl App {
             EndPaint(self.hwnd, &ps);
             return;
         }
+        let Some(layout) = self.layout.clone() else {
+            EndPaint(self.hwnd, &ps);
+            return;
+        };
+        let visual = &layout.v;
         let t = self.colors();
         let dc = self.frame.canvas(screen, c.right, c.bottom);
         self.frame.background(dc, c, t);
         fill(
             dc,
-            rect(0, 0, self.px(self.visual.aside), c.bottom),
+            rect(
+                0,
+                self.px(TITLE),
+                self.px(visual.aside),
+                c.bottom - self.px(TITLE),
+            ),
             t.sidebar,
         );
-        if self.visual.body > self.visual.aside {
+        if visual.body > visual.aside {
             fill(
                 dc,
                 rect(
-                    self.px(self.visual.aside),
+                    self.px(visual.aside),
                     self.px(TITLE),
-                    self.px(self.visual.body - self.visual.aside),
+                    self.px(visual.body - visual.aside),
                     c.bottom,
                 ),
                 mix(t.base, t.sidebar, 0.54),
@@ -694,20 +963,40 @@ impl App {
         }
         let clip = SaveDC(dc);
         IntersectClipRect(dc, 0, self.px(TITLE), c.right, c.bottom);
-        let motion =
-            (6.0 * (1.0 - self.animation_value())).round() as i32 * i32::from(self.page_motion);
-        for item in &self.visual.items {
-            if !matches!(item, Item::Text(_, _, _, _, true)) {
-                self.draw_item(dc, item, t, motion, c.bottom);
+        let progress = self.animation_value();
+        if let Some((outgoing, scroll)) = &self.outgoing {
+            let faded = t.blend(palette_fade(t), (progress * 1.2).min(1.0));
+            for item in &outgoing.v.items {
+                if !matches!(item, Item::Text(_, _, _, _, true)) {
+                    self.draw_item(
+                        dc,
+                        item,
+                        faded,
+                        self.scroll - scroll - (progress * 12.0) as i32,
+                        c.bottom,
+                    );
+                }
             }
         }
+        let mut group = 0;
+        for item in &visual.items {
+            if matches!(item, Item::Text(_, _, _, _, true)) {
+                continue;
+            }
+            if matches!(item, Item::Surface(..) | Item::DropZone(_)) {
+                group = (group + 1).min(4);
+            }
+            let delay = group as f32 * 0.035;
+            let enter = ((progress - delay) / (1.0 - delay)).clamp(0.0, 1.0);
+            let motion = ((1.0 - enter) * 17.0) as i32 * i32::from(self.page_motion);
+            let colors = if self.page_motion {
+                t.blend(palette_fade(t), (1.0 - enter) * 0.75)
+            } else {
+                t
+            };
+            self.draw_item(dc, item, colors, motion, c.bottom);
+        }
         RestoreDC(dc, clip);
-        fill(
-            dc,
-            rect(0, 0, c.right, self.px(TITLE)),
-            mix(t.base, t.sidebar, 0.6),
-        );
-        fill(dc, rect(0, self.px(TITLE) - 1, c.right, 1), t.stroke);
         DrawIconEx(
             dc,
             self.px(17),
@@ -719,12 +1008,12 @@ impl App {
             ptr::null_mut(),
             DI_NORMAL,
         );
-        for item in &self.visual.items {
+        for item in &visual.items {
             if matches!(item, Item::Text(_, _, _, _, true)) {
                 self.draw_item(dc, item, t, 0, c.bottom);
             }
         }
-        for action in self.visual.actions.iter().filter(|a| a.active && a.fixed) {
+        for action in visual.actions.iter().filter(|a| a.active && a.fixed) {
             let a = self.physical(action.area, true);
             let from = self.indicator_from(action.id, action.area.top);
             let y = (from as f32 + (action.area.top - from) as f32 * self.animation_value()).round()
@@ -732,6 +1021,41 @@ impl App {
             let position = a.left - self.px(4);
             let marker = rect(position, self.px(y + 9), self.px(3).max(1), self.px(18));
             round(dc, marker, t.accent, t.accent, self.px(3));
+        }
+        self.paint_scrollbar(dc, t);
+        if let Some(ms) = self.splash.as_ref().map(Tween::elapsed) {
+            let scale = self.dpi as f32 / 96.0;
+            if ms < 1750.0 {
+                self.frame.background(dc, c, t);
+                splash::draw(dc, c, t, scale, ms, self.retained.fonts[3]);
+            } else {
+                let buffer = self.splash_buffer.get_or_insert_with(FrameStore::default);
+                let layer = buffer.canvas(screen, c.right, c.bottom);
+                if layer != screen {
+                    buffer.background(layer, c, t);
+                    splash::draw(layer, c, t, scale, ms, self.retained.fonts[3]);
+                    AlphaBlend(
+                        dc,
+                        0,
+                        0,
+                        c.right,
+                        c.bottom,
+                        layer,
+                        0,
+                        0,
+                        c.right,
+                        c.bottom,
+                        BLENDFUNCTION {
+                            BlendOp: 0,
+                            BlendFlags: 0,
+                            SourceConstantAlpha: (255.0
+                                * (1.0 - ((ms - 1750.0) / 250.0).clamp(0.0, 1.0)))
+                                as u8,
+                            AlphaFormat: 0,
+                        },
+                    );
+                }
+            }
         }
         if dc != screen {
             BitBlt(
@@ -746,6 +1070,12 @@ impl App {
                 SRCCOPY,
             );
         }
+        if !self.retained.backdrop_ready {
+            self.retained.backdrop_ready = dc != screen;
+            if self.retained.backdrop_ready {
+                self.invalidate_controls();
+            }
+        }
         EndPaint(self.hwnd, &ps);
     }
 
@@ -759,8 +1089,9 @@ impl App {
             | Item::DropZone(a) => (*a, false),
         };
         let fading = self
-            .visual
-            .dismiss_region
+            .layout
+            .as_ref()
+            .and_then(|layout| layout.v.dismiss_region)
             .is_some_and(|r| !fixed && area.top >= r.top && area.top < r.bottom);
         let fade = if fading {
             self.dismiss_animation
@@ -782,11 +1113,11 @@ impl App {
             return;
         }
         match item {
-            Item::Text(_, label, size, ink, _) => draw_text(
+            Item::Text(_, label, size, ink, _) => draw_wide(
                 dc,
                 a,
                 label,
-                self.visual.fonts[*size],
+                self.retained.fonts[*size],
                 match ink {
                     Ink::Text => t.text,
                     Ink::Muted => t.muted,
@@ -794,7 +1125,16 @@ impl App {
                 },
                 DT_LEFT | DT_WORDBREAK | DT_EDITCONTROL | DT_END_ELLIPSIS,
             ),
-            Item::Surface(..) => round(dc, a, t.surface, t.surface, self.px(17)),
+            Item::Surface(..) => {
+                round(
+                    dc,
+                    shift(a, self.px(3)),
+                    mix(t.base, t.stroke, 0.56),
+                    mix(t.base, t.stroke, 0.56),
+                    self.px(23),
+                );
+                rounded_gradient(dc, a, mix(t.surface, t.tint, 0.22), t.surface, self.px(23));
+            }
             Item::DropZone(_) => {
                 let intensity = if self.dragging {
                     self.animation_value()
@@ -817,40 +1157,48 @@ impl App {
                     dc,
                     a,
                     label,
-                    self.visual.fonts[1],
+                    self.retained.fonts[1],
                     t.accent,
                     DT_SINGLELINE | DT_CENTER | DT_VCENTER | DT_END_ELLIPSIS,
                 );
             }
             Item::Phone(_, connected_demo) => {
-                round(dc, a, t.tint, t.tint, self.px(22));
-                let device = rect(
-                    a.left + self.px(26),
-                    a.top + self.px(17),
-                    self.px(45),
-                    self.px(92),
-                );
-                round(dc, device, t.surface, t.accent, self.px(13));
+                rounded_gradient(dc, a, mix(t.tint, t.surface, 0.16), t.tint, self.px(28));
+                let width = self.px(63);
+                let height = self.px(123);
+                let x = (a.left + a.right - width) / 2;
+                let y = (a.top + a.bottom - height) / 2;
+                let device = rect(x, y, width, height);
+                let shade = mix(t.tint, t.stroke, 0.63);
+                round(dc, shift(device, self.px(6)), shade, shade, self.px(19));
                 round(
                     dc,
-                    rect(
-                        device.left + self.px(16),
-                        device.top + self.px(5),
-                        self.px(14),
-                        self.px(3),
-                    ),
-                    t.accent,
-                    t.accent,
-                    self.px(3),
+                    device,
+                    t.raised,
+                    mix(t.accent, t.raised, 0.46),
+                    self.px(19),
                 );
+                rounded_gradient(
+                    dc,
+                    inset(device, self.px(4)),
+                    mix(t.surface, t.tint, 0.4),
+                    t.surface,
+                    self.px(14),
+                );
+                let earpiece = rect(x + self.px(23), y + self.px(10), self.px(17), self.px(4));
+                round(dc, earpiece, t.raised, t.raised, self.px(4));
+                let badge = rect(x + self.px(15), y + self.px(43), self.px(33), self.px(33));
+                round(dc, badge, t.tint, t.tint, self.px(14));
                 draw_text(
                     dc,
-                    device,
-                    if *connected_demo { "▰" } else { "○" },
-                    self.visual.fonts[4],
+                    badge,
+                    if *connected_demo { "▰" } else { "↔" },
+                    self.retained.fonts[4],
                     t.accent,
                     DT_CENTER | DT_VCENTER | DT_SINGLELINE,
                 );
+                let home = rect(x + self.px(22), y + self.px(108), self.px(19), self.px(3));
+                round(dc, home, t.muted, t.muted, self.px(3));
             }
             Item::Meter(_, id, target) => {
                 round(dc, a, t.raised, t.raised, self.px(8));
@@ -866,7 +1214,10 @@ impl App {
 
     pub(super) fn meters(&self) -> [f32; 4] {
         let mut values = [0.0; 4];
-        for item in &self.visual.items {
+        let Some(layout) = &self.layout else {
+            return values;
+        };
+        for item in &layout.v.items {
             if let Item::Meter(_, id, value) = item {
                 values[*id as usize] = self.meter_value(*id, *value);
             }
@@ -918,16 +1269,35 @@ impl App {
 
     pub(super) unsafe fn draw_button(&self, draw: &DRAWITEMSTRUCT) -> bool {
         let Some(a) = self
-            .visual
-            .actions
-            .iter()
-            .find(|a| a.handle == draw.hwndItem)
+            .layout
+            .as_ref()
+            .and_then(|layout| layout.v.actions.iter().find(|a| a.id as u32 == draw.CtlID))
         else {
             return false;
         };
         let t = self.colors();
         let base = self.action_base(a, t);
-        fill(draw.hDC, draw.rcItem, base);
+        let control = self.retained.controls.get(&a.id);
+        if let Some(control) = control.filter(|control| {
+            self.retained.backdrop_ready
+                && !self.frame.dc.is_null()
+                && control.area.right <= self.frame.size.0
+                && control.area.bottom <= self.frame.size.1
+        }) {
+            BitBlt(
+                draw.hDC,
+                0,
+                0,
+                draw.rcItem.right,
+                draw.rcItem.bottom,
+                self.frame.dc,
+                control.area.left,
+                control.area.top,
+                SRCCOPY,
+            );
+        } else {
+            fill(draw.hDC, draw.rcItem, base);
+        }
         self.draw_action(
             draw.hDC,
             a,
@@ -942,7 +1312,7 @@ impl App {
         match a.style {
             Style::Nav => t.sidebar,
             Style::Category => mix(t.base, t.sidebar, 0.54),
-            Style::Caption => mix(t.base, t.sidebar, 0.6),
+            Style::Caption => t.wash,
             _ => t.base,
         }
     }
@@ -956,25 +1326,117 @@ impl App {
         pressed: bool,
     ) {
         let hover = self.hover_value(a.id);
+        let pressure = self.press_value(a.id, pressed);
         let base = self.action_base(a, t);
         let hot = if a.id == CAP_CLOSE {
             rgb(169, 45, 58)
         } else {
             t.raised
         };
-        let selected = if a.active || matches!(a.style, Style::Primary) {
+        let primary = matches!(a.style, Style::Primary | Style::Tile(true));
+        let tile = matches!(a.style, Style::Tile(_));
+        let selected = if a.active || primary {
             t.tint
-        } else if matches!(a.style, Style::Plain | Style::Choice) {
+        } else if matches!(a.style, Style::Plain | Style::Choice | Style::Tile(false)) {
             t.surface
         } else {
             base
         };
-        let color = if a.active || matches!(a.style, Style::Primary) {
+        let mut color = if a.active || primary {
             t.accent
         } else {
             t.text
         };
-        let fill_color = mix(selected, hot, if pressed { 0.9 } else { hover * 0.8 });
+        let fill_color = mix(
+            selected,
+            hot,
+            (pressure.max(0.0) * 0.55 + hover * 0.38).min(1.0),
+        );
+        if matches!(a.style, Style::Caption) {
+            let intensity = (pressure.max(0.0) * 0.62 + hover * 0.76).min(1.0);
+            if intensity > 0.01 || focused {
+                let box_area = inset(area, self.px(4));
+                let tint = mix(base, hot, intensity);
+                round(
+                    dc,
+                    box_area,
+                    tint,
+                    if focused { t.accent } else { tint },
+                    self.px(12),
+                );
+            }
+            if a.id == CAP_CLOSE && intensity > 0.6 {
+                color = rgb(255, 255, 255);
+            }
+            caption_glyph(
+                dc,
+                area,
+                color,
+                a.id,
+                IsZoomed(self.hwnd) != 0,
+                self.px(1).max(1),
+                self.px(10),
+            );
+            return;
+        }
+        if tile {
+            let lift = (hover * 2.0 - pressure * 3.4).round() as i32;
+            let body = shift(
+                inset(area, self.px(3 + pressure.max(0.0).round() as i32)),
+                self.px(-lift),
+            );
+            let shade = mix(t.base, t.stroke, if primary { 0.78 } else { 0.54 });
+            round(
+                dc,
+                shift(body, self.px(3 + lift.max(0))),
+                shade,
+                shade,
+                self.px(17),
+            );
+            if focused {
+                round(dc, body, t.accent, t.accent, self.px(17));
+            }
+            let body = if focused { inset(body, 1) } else { body };
+            let top = mix(
+                fill_color,
+                t.accent,
+                if primary {
+                    0.16 + hover * 0.10
+                } else {
+                    0.04 + hover * 0.06
+                },
+            );
+            rounded_gradient(dc, body, top, fill_color, self.px(17));
+            let side = self.px(35);
+            let icon = rect(
+                body.left + self.px(13),
+                body.top + (body.bottom - body.top - side) / 2,
+                side,
+                side,
+            );
+            let chip = mix(top, t.tint, 0.48);
+            round(dc, icon, chip, chip, self.px(12));
+            draw_text(
+                dc,
+                icon,
+                a.icon,
+                self.retained.fonts[4],
+                color,
+                DT_VCENTER | DT_CENTER | DT_SINGLELINE,
+            );
+            let mut label = body;
+            label.left = icon.right + self.px(11);
+            label.right -= self.px(10);
+            draw_text(
+                dc,
+                label,
+                &a.label,
+                self.retained.fonts[2],
+                color,
+                DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
+            );
+            return;
+        }
         if let Style::Switch(on) = a.style {
             let y = area.top + (area.bottom - area.top - self.px(20)) / 2;
             let track = rect(area.left + self.px(4), y, self.px(43), self.px(20));
@@ -1022,7 +1484,7 @@ impl App {
                 } else {
                     a.icon
                 },
-                self.visual.fonts[4],
+                self.retained.fonts[4],
                 if a.id == CAP_CLOSE && hover > 0.5 {
                     rgb(255, 255, 255)
                 } else {
@@ -1044,7 +1506,7 @@ impl App {
                 dc,
                 text_area,
                 &text,
-                self.visual.fonts[1],
+                self.retained.fonts[1],
                 color,
                 DT_VCENTER
                     | DT_SINGLELINE
@@ -1053,6 +1515,24 @@ impl App {
             );
         }
     }
+}
+
+unsafe fn add_tooltip(tooltip: HWND, owner: HWND, control: HWND, label: &str) -> Vec<u16> {
+    use windows_sys::Win32::UI::Controls::*;
+    let mut text = wide(label);
+    let mut info: TTTOOLINFOW = std::mem::zeroed();
+    info.cbSize = std::mem::size_of::<TTTOOLINFOW>() as u32;
+    info.uFlags = TTF_IDISHWND | TTF_SUBCLASS;
+    info.hwnd = owner;
+    info.uId = control as usize;
+    info.lpszText = text.as_mut_ptr();
+    SendMessageW(
+        tooltip,
+        TTM_ADDTOOLW,
+        0,
+        &info as *const TTTOOLINFOW as LPARAM,
+    );
+    text
 }
 
 unsafe extern "system" fn action_proc(
@@ -1078,6 +1558,25 @@ unsafe extern "system" fn action_proc(
     } else if message == WM_MOUSELEAVE {
         PostMessageW(GetParent(window), HOVER, GetDlgCtrlID(window) as usize, 0);
     }
+    if matches!(
+        message,
+        WM_LBUTTONDOWN | WM_LBUTTONUP | WM_CAPTURECHANGED | WM_KILLFOCUS
+    ) || matches!(message, WM_KEYDOWN | WM_KEYUP)
+        && matches!(w, 13 | 32)
+        && (l & (1 << 30) == 0 || message == WM_KEYUP)
+    {
+        let down = matches!(message, WM_LBUTTONDOWN | WM_KEYDOWN);
+        PostMessageW(
+            GetParent(window),
+            PRESS,
+            GetDlgCtrlID(window) as usize,
+            usize::from(down) as isize,
+        );
+    }
+    if message == WM_KEYDOWN && matches!(w, 0x21 | 0x22) {
+        PostMessageW(GetParent(window), message, w, l);
+        return 0;
+    }
     DefSubclassProc(window, message, w, l)
 }
 
@@ -1100,11 +1599,117 @@ unsafe fn round(dc: HDC, a: RECT, body: Color, border: Color, radius: i32) {
     DeleteObject(brush);
     DeleteObject(pen);
 }
-unsafe fn draw_text(dc: HDC, mut a: RECT, text: &str, font: HFONT, color: Color, flags: u32) {
+fn palette_fade(t: Theme) -> Theme {
+    Theme {
+        wash: t.base,
+        sidebar: t.base,
+        surface: t.base,
+        raised: t.base,
+        stroke: t.base,
+        text: t.base,
+        muted: t.base,
+        accent: t.base,
+        tint: t.base,
+        ..t
+    }
+}
+
+fn inset(mut area: RECT, pixels: i32) -> RECT {
+    area.left += pixels;
+    area.top += pixels;
+    area.right -= pixels;
+    area.bottom -= pixels;
+    area
+}
+
+unsafe fn caption_glyph(
+    dc: HDC,
+    area: RECT,
+    color: Color,
+    id: u16,
+    zoomed: bool,
+    stroke: i32,
+    side: i32,
+) {
+    let x = (area.left + area.right - side) / 2;
+    let y = (area.top + area.bottom - side) / 2;
+    let pen = CreatePen(PS_SOLID, stroke, color);
+    let old = SelectObject(dc, pen);
+    let line = |x1, y1, x2, y2| {
+        MoveToEx(dc, x1, y1, ptr::null_mut());
+        LineTo(dc, x2, y2);
+    };
+    if id == CAP_MIN {
+        line(x, y + side - 2, x + side, y + side - 2);
+    } else if id == CAP_CLOSE {
+        line(x, y, x + side, y + side);
+        line(x + side, y, x, y + side);
+    } else {
+        let brush = SelectObject(dc, GetStockObject(NULL_BRUSH));
+        if zoomed {
+            let shift = (side / 3).max(2);
+            line(x + shift, y, x + side, y);
+            line(x + side, y, x + side, y + side - shift);
+            Rectangle(dc, x, y + shift, x + side - shift + 1, y + side + 1);
+        } else {
+            Rectangle(dc, x, y, x + side + 1, y + side + 1);
+        }
+        SelectObject(dc, brush);
+    }
+    SelectObject(dc, old);
+    DeleteObject(pen);
+}
+
+unsafe fn rounded_gradient(dc: HDC, area: RECT, top: Color, bottom: Color, radius: i32) {
+    if area.right <= area.left || area.bottom <= area.top {
+        return;
+    }
+    let region = CreateRoundRectRgn(area.left, area.top, area.right, area.bottom, radius, radius);
+    if region.is_null() {
+        fill(dc, area, bottom);
+        return;
+    }
+    let state = SaveDC(dc);
+    if state != 0 {
+        ExtSelectClipRgn(dc, region, RGN_AND);
+        let vertex = |x, y, color: u32| TRIVERTEX {
+            x,
+            y,
+            Red: ((color & 255) << 8) as u16,
+            Green: (color & 0xff00) as u16,
+            Blue: ((color >> 16) << 8) as u16,
+            Alpha: 0,
+        };
+        let vertices = [
+            vertex(area.left, area.top, top),
+            vertex(area.right, area.bottom, bottom),
+        ];
+        let mesh = GRADIENT_RECT {
+            UpperLeft: 0,
+            LowerRight: 1,
+        };
+        GdiGradientFill(
+            dc,
+            vertices.as_ptr(),
+            2,
+            (&mesh as *const GRADIENT_RECT).cast(),
+            1,
+            GRADIENT_FILL_RECT_V,
+        );
+        RestoreDC(dc, state);
+    } else {
+        fill(dc, area, bottom);
+    }
+    DeleteObject(region);
+}
+
+unsafe fn draw_text(dc: HDC, a: RECT, text: &str, font: HFONT, color: Color, flags: u32) {
+    draw_wide(dc, a, &wide(text), font, color, flags);
+}
+unsafe fn draw_wide(dc: HDC, mut a: RECT, text: &[u16], font: HFONT, color: Color, flags: u32) {
     let old = SelectObject(dc, font);
     SetBkMode(dc, TRANSPARENT as i32);
     SetTextColor(dc, color);
-    let text = wide(text);
     DrawTextW(dc, text.as_ptr(), -1, &mut a, flags | DT_NOPREFIX);
     if !old.is_null() {
         SelectObject(dc, old);

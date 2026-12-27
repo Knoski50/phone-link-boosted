@@ -4,7 +4,7 @@ ManifestDPIAware true
 SetCompressor /SOLID lzma
 
 !ifndef VERSION
-  !define VERSION "0.1.1"
+  !define VERSION "0.1.2"
 !endif
 !ifndef APP_EXE
   !error "Define APP_EXE with the path to the built MobSync.exe."
@@ -16,16 +16,45 @@ SetCompressor /SOLID lzma
 Name "MobSync ${VERSION}"
 OutFile "${OUTPUT}"
 InstallDir "$LOCALAPPDATA\MobSync\Programs"
-Icon "mobsync.ico"
-UninstallIcon "mobsync.ico"
+!include "MUI2.nsh"
+!include "LogicLib.nsh"
+!define MUI_ICON "mobsync.ico"
+!define MUI_UNICON "mobsync.ico"
+!define MUI_ABORTWARNING
+!define MUI_CUSTOMFUNCTION_GUIINIT ConfigureWindow
+!define MUI_BGCOLOR "F5F7FA"
+!define MUI_DIRECTORYPAGE_TEXT_TOP "Choose where to install MobSync. Your preferences and device identity are stored separately."
+!define MUI_FINISHPAGE_TITLE "MobSync is ready"
+!define MUI_FINISHPAGE_TEXT "Open MobSync from the Windows Start menu."
+!define MUI_FINISHPAGE_NOAUTOCLOSE
+!define MUI_INSTFILESPAGE_FINISHHEADER_TEXT "Installation complete"
+!define MUI_INSTFILESPAGE_FINISHHEADER_SUBTEXT "MobSync was installed successfully."
+
 VIProductVersion "${VERSION}.0"
 VIAddVersionKey "ProductName" "MobSync"
 VIAddVersionKey "FileDescription" "MobSync Windows Setup"
 VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "LegalCopyright" "MobSync contributors"
-Page instfiles
-UninstPage uninstConfirm
-UninstPage instfiles
+!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipExistingDirectory
+!insertmacro MUI_PAGE_DIRECTORY
+!insertmacro MUI_PAGE_INSTFILES
+!insertmacro MUI_PAGE_FINISH
+!insertmacro MUI_UNPAGE_CONFIRM
+!insertmacro MUI_UNPAGE_INSTFILES
+!insertmacro MUI_LANGUAGE "English"
+
+Var ExistingInstall
+
+Function ConfigureWindow
+  ; Let Windows round the wizard's outer corners where DWM supports it.
+  System::Call 'dwmapi::DwmSetWindowAttribute(p $HWNDPARENT, i 33, *i 2, i 4) i.r8'
+FunctionEnd
+
+Function SkipExistingDirectory
+  ${If} $ExistingInstall == 1
+    Abort
+  ${EndIf}
+FunctionEnd
 
 !macro CheckInstance
   System::Call 'kernel32::CreateMutexW(p 0, i 0, w "Local\MobSync.Desktop.01") p.r0 ?e'
@@ -39,11 +68,21 @@ UninstPage instfiles
   ${EndIf}
 !macroend
 
-!include LogicLib.nsh
-
 Function .onInit
   !insertmacro CheckInstance
-  StrCpy $INSTDIR "$LOCALAPPDATA\MobSync\Programs"
+  ReadRegStr $3 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MobSync" "InstallLocation"
+  StrCpy $ExistingInstall 0
+  ${If} $3 != ""
+    StrCpy $INSTDIR $3
+    StrCpy $ExistingInstall 1
+  ${ElseIf} ${FileExists} "$LOCALAPPDATA\MobSync\Programs\MobSync.exe"
+    StrCpy $INSTDIR "$LOCALAPPDATA\MobSync\Programs"
+    StrCpy $ExistingInstall 1
+  ${Else}
+    ; The v0.1.1 update helper expects the default directory even if repair is needed.
+    IfSilent 0 +2
+    StrCpy $INSTDIR "$LOCALAPPDATA\MobSync\Programs"
+  ${EndIf}
 FunctionEnd
 
 Function un.onInit
@@ -62,6 +101,7 @@ Section "MobSync"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MobSync" "DisplayName" "MobSync"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MobSync" "DisplayVersion" "${VERSION}"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MobSync" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MobSync" "DisplayIcon" "$INSTDIR\MobSync.exe"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MobSync" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MobSync" "NoModify" 1
