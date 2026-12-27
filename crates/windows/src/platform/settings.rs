@@ -10,11 +10,26 @@ use windows_sys::Win32::{
     System::Registry::*,
 };
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ThemeMode {
+    #[default]
+    System,
+    Dark,
+    Light,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub schema: u32,
     pub dark: bool,
+    pub theme: ThemeMode,
+    pub follow_accent: bool,
+    pub custom_accent: u32,
+    pub gradient: u8,
+    pub animations: bool,
+    pub start_minimized: bool,
     pub minimize_to_tray: bool,
     pub close_to_tray: bool,
     pub clipboard_paused: bool,
@@ -22,6 +37,8 @@ pub struct Settings {
     pub remote_allowed: bool,
     pub discover_lan: bool,
     pub notification_mode: NotificationMode,
+    pub desktop_notifications: bool,
+    pub dismissal_sync: bool,
     pub excluded_apps: Vec<String>,
     pub mock: bool,
     pub downloads: PathBuf,
@@ -35,6 +52,12 @@ impl Default for Settings {
         Self {
             schema: 1,
             dark: true,
+            theme: ThemeMode::System,
+            follow_accent: true,
+            custom_accent: 0xe88c53,
+            gradient: 5,
+            animations: true,
+            start_minimized: true,
             minimize_to_tray: false,
             close_to_tray: true,
             clipboard_paused: false,
@@ -42,6 +65,8 @@ impl Default for Settings {
             remote_allowed: false,
             discover_lan: false,
             notification_mode: NotificationMode::default(),
+            desktop_notifications: true,
+            dismissal_sync: true,
             excluded_apps: Vec::new(),
             mock: false,
             downloads: std::env::var_os("USERPROFILE")
@@ -88,7 +113,16 @@ impl Settings {
                 ))
             }
         }
-        Ok(serde_json::from_value(value)?)
+        // A 0.1.0 selection was explicit; preserve it when the new field is absent.
+        if value.get("theme").is_none() {
+            if let Some(dark) = value.get("dark").and_then(serde_json::Value::as_bool) {
+                value["theme"] = if dark { "dark" } else { "light" }.into();
+            }
+        }
+        let mut settings: Self = serde_json::from_value(value)?;
+        settings.gradient = settings.gradient.min(30);
+        settings.custom_accent &= 0xffffff;
+        Ok(settings)
     }
 
     pub fn save(&self, root: &Path) -> io::Result<()> {
@@ -170,5 +204,73 @@ pub fn set_startup(enabled: bool) -> io::Result<()> {
     match result? {
         0 | 2 => Ok(()),
         status => Err(io::Error::from_raw_os_error(status as i32)),
+    }
+}
+
+pub fn system_dark() -> bool {
+    let mut value = 1_u32;
+    let mut size = std::mem::size_of::<u32>() as u32;
+    unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            wide("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize").as_ptr(),
+            wide("AppsUseLightTheme").as_ptr(),
+            RRF_RT_REG_DWORD,
+            std::ptr::null_mut(),
+            (&mut value as *mut u32).cast(),
+            &mut size,
+        );
+    }
+    value == 0
+}
+
+#[derive(Default)]
+struct Pending {
+    latest: Option<Settings>,
+    running: bool,
+}
+
+/// At most one writer and one queued snapshot. Writes stay ordered during rapid edits.
+#[derive(Default)]
+pub struct Saver {
+    pending: std::sync::Arc<std::sync::Mutex<Pending>>,
+    worker: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Saver {
+    pub fn submit(&mut self, root: PathBuf, window: usize, settings: Settings) {
+        let mut state = self.pending.lock().unwrap();
+        state.latest = Some(settings);
+        if state.running {
+            return;
+        }
+        state.running = true;
+        drop(state);
+        let pending = self.pending.clone();
+        self.worker = Some(std::thread::spawn(move || loop {
+            let next = {
+                let mut state = pending.lock().unwrap();
+                match state.latest.take() {
+                    Some(next) => next,
+                    None => {
+                        state.running = false;
+                        break;
+                    }
+                }
+            };
+            if next.save(&root).is_err() {
+                unsafe {
+                    super::PostMessageW(window as _, super::PREF_FAILED, 0, 0);
+                }
+            }
+        }));
+    }
+}
+
+impl Drop for Saver {
+    fn drop(&mut self) {
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
     }
 }

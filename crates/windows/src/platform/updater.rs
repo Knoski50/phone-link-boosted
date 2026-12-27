@@ -49,8 +49,12 @@ struct Release {
 fn repository() -> Result<String, String> {
     let value = std::env::var("MOBSYNC_RELEASE_REPO")
         .ok()
-        .or_else(|| option_env!("MOBSYNC_RELEASE_REPO").map(str::to_owned))
-        .unwrap_or_default();
+        .or_else(|| {
+            option_env!("MOBSYNC_RELEASE_REPO")
+                .filter(|repo| !repo.is_empty())
+                .map(str::to_owned)
+        })
+        .unwrap_or_else(|| "Knoski50/phone-link-boosted".into());
     if !update::valid_repository(&value) {
         return Err("GitHub Releases is not configured.".into());
     }
@@ -58,10 +62,14 @@ fn repository() -> Result<String, String> {
 }
 
 fn key() -> Result<[u8; 32], String> {
-    option_env!("MOBSYNC_UPDATE_PUBLIC_KEY")
-        .and_then(|key| hex::decode(key).ok())
-        .and_then(|bytes| bytes.try_into().ok())
-        .ok_or_else(|| "This build has no trusted release signing key.".into())
+    Some(
+        option_env!("MOBSYNC_UPDATE_PUBLIC_KEY")
+            .filter(|key| !key.is_empty())
+            .unwrap_or_else(|| include_str!("../../../../packaging/update-public-key.hex").trim()),
+    )
+    .and_then(|key| hex::decode(key).ok())
+    .and_then(|bytes| bytes.try_into().ok())
+    .ok_or_else(|| "This build has no trusted release signing key.".into())
 }
 
 fn verify(bytes: &[u8], sig: &[u8]) -> Result<Manifest, String> {

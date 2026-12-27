@@ -1,4 +1,4 @@
-# MobSync 0.1.0
+# MobSync 0.1.1
 
 **Two devices. One connection.**
 
@@ -8,7 +8,7 @@ MobSync is a local-first Windows desktop foundation for pairing one PC with one 
 
 Download the versioned Windows setup executable supplied with the review build. Run setup as your normal Windows user, then launch **MobSync** from Start. The portable executable also runs directly for review. In-app installation requires the setup-installed copy.
 
-Open **Settings → General → Demo device** to preview a disconnected sample phone. The demo shows battery, charging, storage, Wi-Fi, recent transfers, notification privacy modes, and local transfer controls. Turn it off to see the production disconnected state. Files selected or dropped are staged in memory for the current session.
+Open **Settings → About & updates → Diagnostics → Demo device** to preview a disconnected sample phone. The demo shows battery, charging, storage, Wi-Fi, recent transfers, notification privacy modes, and local transfer controls. Turn it off to see the production disconnected state. Files selected or dropped are staged in memory for the current session.
 
 | Implemented | Demo | Planned |
 | --- | --- | --- |
@@ -25,7 +25,7 @@ cargo test --workspace --locked
 cargo build --release --locked
 .\target\release\mobsync.exe
 New-Item -ItemType Directory -Force artifacts
-& "${env:ProgramFiles(x86)}\NSIS\makensis.exe" "/DVERSION=0.1.0" "/DAPP_EXE=$pwd\target\release\mobsync.exe" "/DOUTPUT=$pwd\artifacts\MobSync-0.1.0-windows-x64-setup.exe" packaging/installer.nsi
+& "${env:ProgramFiles(x86)}\NSIS\makensis.exe" "/DVERSION=0.1.1" "/DAPP_EXE=$pwd\target\release\mobsync.exe" "/DOUTPUT=$pwd\artifacts\MobSync-0.1.1-windows-x64-setup.exe" packaging/installer.nsi
 ```
 
 GNU cross-builds require an x64 MinGW toolchain with `windres` and a Rust `x86_64-pc-windows-gnu` standard library. The workflow in [.github/workflows/windows.yml](.github/workflows/windows.yml) checks and packages the Windows release.

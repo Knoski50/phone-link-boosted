@@ -16,6 +16,7 @@ const CLASS: &str = "MobSync.Desktop.01";
 const TRAY: u32 = WM_APP + 1;
 const WORK: u32 = WM_APP + 2;
 const ACTIVATE: u32 = WM_APP + 3;
+const PREF_FAILED: u32 = WM_APP + 6;
 const PROGRESS: u32 = WM_APP + 4;
 
 fn wide(text: impl AsRef<OsStr>) -> Vec<u16> {
@@ -81,6 +82,7 @@ pub fn run() {
             CloseHandle(mutex);
             return;
         };
+        let start_minimized = config.start_minimized;
         let identity = identity::load_or_create(&root);
         let instance = GetModuleHandleW(ptr::null());
         let icon = LoadIconW(instance, 1_usize as *const u16);
@@ -131,8 +133,10 @@ pub fn run() {
         );
         let background = argument.as_deref() == Some(OsStr::new("--background"));
         let tray = state.borrow_mut().initialize();
-        if !background || !tray {
+        if !background || !start_minimized {
             ShowWindow(window, SW_SHOW);
+        } else if !tray {
+            ShowWindow(window, SW_SHOWMINNOACTIVE);
         }
         let mut msg: MSG = std::mem::zeroed();
         while GetMessageW(&mut msg, ptr::null_mut(), 0, 0) > 0 {
@@ -147,6 +151,70 @@ pub fn run() {
 }
 
 unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    use windows_sys::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MonitorFromWindow, ScreenToClient, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    };
+    if message == WM_NCCALCSIZE {
+        if w != 0 && IsZoomed(window) != 0 {
+            let mut monitor: MONITORINFO = std::mem::zeroed();
+            monitor.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+            if GetMonitorInfoW(
+                MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST),
+                &mut monitor,
+            ) != 0
+            {
+                (*(l as *mut NCCALCSIZE_PARAMS)).rgrc[0] = monitor.rcWork;
+            }
+        }
+        return 0;
+    }
+    if message == WM_NCHITTEST {
+        let native = DefWindowProcW(window, message, w, l);
+        if native != HTCLIENT as isize {
+            return native;
+        }
+        let mut p = POINT {
+            x: (l as i16) as i32,
+            y: ((l >> 16) as i16) as i32,
+        };
+        ScreenToClient(window, &mut p);
+        let mut client = RECT::default();
+        GetClientRect(window, &mut client);
+        let dpi = GetDpiForWindow(window).max(96) as i32;
+        let edge = 7 * dpi / 96;
+        if IsZoomed(window) == 0 {
+            let left = p.x < edge;
+            let right = p.x >= client.right - edge;
+            if p.y < edge {
+                return (if left {
+                    HTTOPLEFT
+                } else if right {
+                    HTTOPRIGHT
+                } else {
+                    HTTOP
+                }) as isize;
+            }
+            if p.y >= client.bottom - edge {
+                return (if left {
+                    HTBOTTOMLEFT
+                } else if right {
+                    HTBOTTOMRIGHT
+                } else {
+                    HTBOTTOM
+                }) as isize;
+            }
+            if left {
+                return HTLEFT as isize;
+            }
+            if right {
+                return HTRIGHT as isize;
+            }
+        }
+        if p.y < 46 * dpi / 96 && p.x < client.right - 135 * dpi / 96 {
+            return HTCAPTION as isize;
+        }
+        return HTCLIENT as isize;
+    }
     if message == WM_DESTROY {
         PostQuitMessage(0);
         return 0;

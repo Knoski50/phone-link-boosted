@@ -1,3 +1,4 @@
+mod drop_target;
 mod view;
 use super::*;
 use mobsync_protocol::NotificationMode;
@@ -22,7 +23,22 @@ const PAUSE: u16 = 302;
 const MOCK: u16 = 303;
 const CLEAR: u16 = 304;
 const DOWNLOADS: u16 = 305;
-const DARK: u16 = 306;
+const THEME_MENU: u16 = 306;
+const START_MIN: u16 = 313;
+const FOLLOW_ACCENT: u16 = 314;
+const CUSTOM_ACCENT: u16 = 315;
+const ANIMATIONS: u16 = 316;
+const THEME_FIRST: u16 = 317;
+const MODE_MENU: u16 = 324;
+const APP_PREF: u16 = 325;
+const DIAGNOSTICS: u16 = 356;
+const REPOSITORY: u16 = 357;
+const HISTORY: u16 = 358;
+const CAP_MIN: u16 = 360;
+const CAP_MAX: u16 = 361;
+const CAP_CLOSE: u16 = 362;
+const LOCAL_WORK: u32 = WM_APP + 15;
+const DRAG_STATE: u32 = WM_APP + 16;
 const STARTUP: u16 = 307;
 const CLOSE_TRAY: u16 = 308;
 const MINIMIZE_TRAY: u16 = 309;
@@ -30,8 +46,9 @@ const REMOTE: u16 = 310;
 const DISCOVER: u16 = 311;
 const SENSITIVE: u16 = 312;
 const MODE: u16 = 320;
-const EXCLUSIONS: u16 = 330;
 const DISMISS: u16 = 331;
+const DESKTOP_ALERTS: u16 = 334;
+const DISMISS_SYNC: u16 = 335;
 const CHECK: u16 = 340;
 const INSTALL: u16 = 341;
 const POSTPONE: u16 = 342;
@@ -51,17 +68,14 @@ enum DemoTransfer {
     Resumed,
 }
 
-const CATEGORIES: [&str; 10] = [
+const CATEGORIES: [&str; 7] = [
     "General",
     "Appearance",
-    "Device & security",
+    "My device",
     "Connectivity",
-    "Clipboard",
+    "Features",
     "Notifications",
-    "File transfers",
-    "Background",
-    "Diagnostics",
-    "Updates",
+    "About & updates",
 ];
 
 fn now() -> u64 {
@@ -74,6 +88,13 @@ fn now() -> u64 {
 enum Work {
     Checked(Result<Option<updater::Offer>, String>),
     Downloaded(Result<PathBuf, String>),
+    Launched(bool),
+}
+
+enum LocalWork {
+    Startup(bool, bool),
+    Theme(bool),
+    Discovery(Result<lan::Discovery, mdns_sd::Error>),
 }
 
 pub struct App {
@@ -94,9 +115,27 @@ pub struct App {
     height: i32,
     extent: i32,
     visual: view::Visual,
-    edit: HWND,
+    slider: HWND,
+    drop_registered: bool,
+    dragging: bool,
+    frame: view::FrameStore,
+    startup: bool,
+    startup_busy: bool,
+    saver: settings::Saver,
+    system_dark: bool,
+    system_accent: u32,
+    old_theme: Option<view::Theme>,
+    selector: Option<u16>,
+    diagnostics: bool,
+    history: bool,
+    lan_status: String,
+    lan_pending: bool,
+    theme_pending: bool,
+    local_tx: mpsc::Sender<LocalWork>,
+    local_rx: mpsc::Receiver<LocalWork>,
     staged: VecDeque<PathBuf>,
-    dismissed: bool,
+    dismissed: [bool; 3],
+    dismiss_animation: Option<(usize, view::Tween)>,
     demo_transfer: DemoTransfer,
     status: String,
     progress: Option<u32>,
@@ -106,7 +145,14 @@ pub struct App {
     busy: bool,
     tx: mpsc::SyncSender<Work>,
     rx: mpsc::Receiver<Work>,
-    transition: u8,
+    transition: Option<view::Tween>,
+    page_motion: bool,
+    prior_meters: [f32; 4],
+    pointer: Option<u16>,
+    hover_tracks: Vec<(u16, f32, bool, view::Tween)>,
+    switching: Option<(u16, f32)>,
+    prior_page: u16,
+    prior_category: usize,
 }
 
 impl App {
@@ -118,6 +164,7 @@ impl App {
         identity: Option<String>,
     ) -> Self {
         let (tx, rx) = mpsc::sync_channel(1);
+        let (local_tx, local_rx) = mpsc::channel();
         Self {
             hwnd,
             tray: Tray {
@@ -140,9 +187,27 @@ impl App {
             height: 0,
             extent: 0,
             visual: view::Visual::default(),
-            edit: ptr::null_mut(),
+            slider: ptr::null_mut(),
+            drop_registered: false,
+            dragging: false,
+            frame: view::FrameStore::default(),
+            startup: settings::startup_enabled(),
+            startup_busy: false,
+            saver: settings::Saver::default(),
+            system_dark: settings::system_dark(),
+            system_accent: view::windows_accent(),
+            old_theme: None,
+            selector: None,
+            diagnostics: false,
+            history: false,
+            lan_status: "LAN discovery inactive.".into(),
+            lan_pending: false,
+            theme_pending: false,
+            local_tx,
+            local_rx,
             staged: VecDeque::new(),
-            dismissed: false,
+            dismissed: [false; 3],
+            dismiss_animation: None,
             demo_transfer: DemoTransfer::default(),
             status: String::new(),
             progress: None,
@@ -152,7 +217,14 @@ impl App {
             busy: false,
             tx,
             rx,
-            transition: 0,
+            transition: None,
+            page_motion: false,
+            prior_meters: [0.0; 4],
+            pointer: None,
+            hover_tracks: Vec::with_capacity(3),
+            switching: None,
+            prior_page: OVERVIEW,
+            prior_category: 0,
         }
     }
 
@@ -160,7 +232,10 @@ impl App {
         let tray = self.tray.add();
         self.sync_clipboard();
         self.sync_discovery();
-        DragAcceptFiles(self.hwnd, 1);
+        self.drop_registered = drop_target::register(self.hwnd);
+        if !self.drop_registered {
+            DragAcceptFiles(self.hwnd, 1);
+        }
         SetTimer(self.hwnd, 1, 5_000, None);
         SetTimer(self.hwnd, 2, 24 * 60 * 60 * 1_000, None);
         self.rebuild();
@@ -182,29 +257,92 @@ impl App {
     }
 
     fn sync_discovery(&mut self) {
-        if self.config.discover_lan && self.discovery.is_none() {
-            match lan::Discovery::start() {
-                Ok(discovery) => self.discovery = Some(discovery),
-                Err(_) => self.status = "LAN browsing could not start.".into(),
+        if !self.config.discover_lan {
+            if let Some(discovery) = self.discovery.take() {
+                std::thread::spawn(move || drop(discovery));
             }
-        } else if !self.config.discover_lan {
-            self.discovery = None;
+            self.lan_status = "LAN discovery inactive.".into();
+        } else if self.discovery.is_none() && !self.lan_pending {
+            self.lan_pending = true;
+            self.lan_status = "Starting LAN discovery…".into();
+            self.local(move || LocalWork::Discovery(lan::Discovery::start()));
         }
     }
 
-    fn set(&mut self, edit: impl FnOnce(&mut settings::Settings)) -> bool {
-        let mut next = self.config.clone();
-        edit(&mut next);
-        match next.save(&self.root) {
-            Ok(()) => {
-                self.config = next;
-                true
+    fn local(&self, job: impl FnOnce() -> LocalWork + Send + 'static) {
+        let tx = self.local_tx.clone();
+        let window = self.hwnd as usize;
+        std::thread::spawn(move || {
+            if tx.send(job()).is_ok() {
+                unsafe {
+                    PostMessageW(window as HWND, LOCAL_WORK, 0, 0);
+                }
             }
-            Err(_) => {
-                self.status = "Windows could not save the change.".into();
-                false
-            }
+        });
+    }
+
+    fn set(&mut self, edit: impl FnOnce(&mut settings::Settings)) {
+        edit(&mut self.config);
+        self.saver
+            .submit(self.root.clone(), self.hwnd as usize, self.config.clone());
+    }
+
+    fn animation_value(&self) -> f32 {
+        self.transition.as_ref().map_or(1.0, view::Tween::value)
+    }
+
+    fn hover_value(&self, id: u16) -> f32 {
+        self.hover_tracks.iter().find(|track| track.0 == id).map_or(
+            f32::from(self.pointer == Some(id)),
+            |(_, from, on, tween)| from + (f32::from(*on) - from) * tween.value(),
+        )
+    }
+
+    fn switch_value(&self, id: u16, on: bool) -> f32 {
+        let end = f32::from(on);
+        self.switching
+            .filter(|(control, _)| *control == id)
+            .map_or(end, |(_, from)| {
+                from + (end - from) * self.animation_value()
+            })
+    }
+
+    unsafe fn animate(&mut self, page_motion: bool) {
+        self.prior_meters = self.meters();
+        self.page_motion = page_motion;
+        if self.config.animations && IsWindowVisible(self.hwnd) != 0 && IsIconic(self.hwnd) == 0 {
+            self.transition = Some(view::Tween::new(190));
+            SetTimer(self.hwnd, 3, 16, None);
+        } else {
+            self.transition = None;
+            self.old_theme = None;
+            self.switching = None;
         }
+    }
+
+    pub(super) fn indicator_from(&self, id: u16, fallback: i32) -> i32 {
+        if (CATEGORY..CATEGORY + 7).contains(&id) {
+            return view::TITLE + 58 + self.prior_category as i32 * 40;
+        }
+        match self.prior_page {
+            SETTINGS => self.height - 96,
+            OVERVIEW..=NOTIFICATIONS => view::TITLE + 22 + (self.prior_page - OVERVIEW) as i32 * 43,
+            _ => fallback,
+        }
+    }
+
+    fn caption_close(&self) {
+        unsafe {
+            PostMessageW(self.hwnd, WM_CLOSE, 0, 0);
+        }
+    }
+
+    unsafe fn exit_window(&mut self) {
+        if self.drop_registered {
+            drop_target::unregister(self.hwnd);
+            self.drop_registered = false;
+        }
+        DestroyWindow(self.hwnd);
     }
 
     unsafe fn show(&self) {
@@ -214,12 +352,23 @@ impl App {
     }
 
     unsafe fn go(&mut self, page: u16, category: usize) {
-        self.page = page;
-        self.category = category;
-        self.scroll = 0;
-        if IsWindowVisible(self.hwnd) != 0 && IsIconic(self.hwnd) == 0 {
-            self.transition = 1;
-            SetTimer(self.hwnd, 3, 20, None);
+        if self.page != page || self.category != category {
+            self.prior_page = self.page;
+            self.prior_category = self.category;
+            self.selector = None;
+            self.dismiss_animation = None;
+            self.animate(true);
+            self.page = page;
+            self.category = category;
+            self.scroll = 0;
+            if page == SETTINGS && category == 6 {
+                if let Some(discovery) = &self.discovery {
+                    self.lan_status = format!(
+                        "LAN discovery active · {} new hints",
+                        discovery.drain_hints()
+                    );
+                }
+            }
         }
     }
 
@@ -312,15 +461,27 @@ impl App {
                 self.update_status = "You’re up to date.".into();
             }
             Work::Checked(Err(message)) => self.update_status = message,
-            Work::Downloaded(Ok(directory)) => match updater::launch(&self.root, &directory) {
-                Ok(()) => {
-                    DestroyWindow(self.hwnd);
-                }
-                Err(_) => {
-                    let _ = fs::remove_dir_all(directory);
-                    self.update_status = "The verified installer could not be started.".into();
-                }
-            },
+            Work::Downloaded(Ok(directory)) => {
+                self.busy = true;
+                self.update_status = "Opening the verified installer…".into();
+                let root = self.root.clone();
+                let tx = self.tx.clone();
+                let window = self.hwnd as usize;
+                std::thread::spawn(move || {
+                    let launched = updater::launch(&root, &directory).is_ok();
+                    if !launched {
+                        let _ = fs::remove_dir_all(directory);
+                    }
+                    if tx.send(Work::Launched(launched)).is_ok() {
+                        PostMessageW(window as HWND, WORK, 0, 0);
+                    }
+                });
+                return;
+            }
+            Work::Launched(true) => self.exit_window(),
+            Work::Launched(false) => {
+                self.update_status = "The verified installer could not be started.".into()
+            }
             Work::Downloaded(Err(message)) => self.update_status = message,
         }
         self.progress = None;
@@ -376,17 +537,47 @@ impl App {
 
     unsafe fn command(&mut self, id: u16) {
         self.status.clear();
+        let before = self.base_theme();
+        let current_colors = self.colors();
+        if id != THEME_MENU && id != MODE_MENU {
+            self.selector = None;
+        }
+        let prior_switch = match id {
+            START_MIN => Some(self.config.start_minimized),
+            CLOSE_TRAY => Some(self.config.close_to_tray),
+            MINIMIZE_TRAY => Some(self.config.minimize_to_tray),
+            PAUSE => Some(!self.config.clipboard_paused),
+            DISCOVER => Some(self.config.discover_lan),
+            REMOTE => Some(self.config.remote_allowed),
+            SENSITIVE => Some(self.config.sensitive_filter),
+            FOLLOW_ACCENT => Some(self.config.follow_accent),
+            MOCK => Some(self.config.mock),
+            DESKTOP_ALERTS => Some(self.config.desktop_notifications),
+            DISMISS_SYNC => Some(self.config.dismissal_sync),
+            APP_PREF..=327 => Some(
+                !self
+                    .config
+                    .excluded_apps
+                    .iter()
+                    .any(|a| a == view::APPS[(id - APP_PREF) as usize].3),
+            ),
+            _ => None,
+        };
+        if let Some(on) = prior_switch {
+            self.switching = Some((id, self.switch_value(id, on)));
+            self.animate(false);
+        }
         match id {
             OPEN => self.show(),
             EXIT => {
                 if self.progress.is_some() {
                     self.status = "An update download is in progress.".into();
                 } else {
-                    DestroyWindow(self.hwnd);
+                    self.exit_window();
                 }
             }
             OVERVIEW..=SETTINGS => self.bring_to(id, 0),
-            CATEGORY..=209 => self.go(SETTINGS, (id - CATEGORY) as usize),
+            CATEGORY..=206 => self.go(SETTINGS, (id - CATEGORY) as usize),
             SEND => {
                 self.bring_to(FILES, 0);
                 self.choose_files();
@@ -398,33 +589,115 @@ impl App {
             }
             PAUSE => {
                 let paused = !self.config.clipboard_paused;
-                if self.set(|config| config.clipboard_paused = paused) {
-                    self.sync_clipboard();
-                }
+                self.set(|config| config.clipboard_paused = paused);
+                self.sync_clipboard();
             }
             MOCK => {
                 self.set(|config| config.mock = !config.mock);
-                self.dismissed = false;
+                self.dismissed = [false; 3];
+                self.animate(true);
             }
             CLEAR => self.staged.clear(),
             REMOVE_FIRST => {
                 self.staged.pop_front();
             }
-            DEMO_CANCEL if self.config.mock => self.demo_transfer = DemoTransfer::Canceled,
-            DEMO_RETRY if self.config.mock => self.demo_transfer = DemoTransfer::Sending,
-            DEMO_RESUME if self.config.mock => self.demo_transfer = DemoTransfer::Resumed,
+            DEMO_CANCEL if self.config.mock => {
+                self.animate(false);
+                self.demo_transfer = DemoTransfer::Canceled;
+            }
+            DEMO_RETRY if self.config.mock => {
+                self.animate(false);
+                self.demo_transfer = DemoTransfer::Sending;
+            }
+            DEMO_RESUME if self.config.mock => {
+                self.animate(false);
+                self.demo_transfer = DemoTransfer::Resumed;
+            }
             DOWNLOADS => {
                 if let Some(path) = self.choose_folder("Select MobSync’s download folder") {
                     self.set(|config| config.downloads = path);
                 }
             }
-            DARK => {
-                self.set(|config| config.dark = !config.dark);
+            CAP_MIN => {
+                PostMessageW(self.hwnd, WM_SYSCOMMAND, SC_MINIMIZE as usize, 0);
             }
-            STARTUP => {
-                if settings::set_startup(!settings::startup_enabled()).is_err() {
-                    self.status = "Windows could not change the startup entry.".into();
+            CAP_MAX => {
+                let action = if IsZoomed(self.hwnd) != 0 {
+                    SC_RESTORE
+                } else {
+                    SC_MAXIMIZE
+                };
+                PostMessageW(self.hwnd, WM_SYSCOMMAND, action as usize, 0);
+            }
+            CAP_CLOSE => self.caption_close(),
+            HISTORY => {
+                self.history = !self.history;
+                self.animate(true);
+            }
+            DIAGNOSTICS => {
+                self.diagnostics = !self.diagnostics;
+                self.animate(true);
+            }
+            REPOSITORY => {
+                std::thread::spawn(|| unsafe {
+                    ShellExecuteW(
+                        ptr::null_mut(),
+                        wide("open").as_ptr(),
+                        wide("https://github.com/Knoski50/phone-link-boosted").as_ptr(),
+                        ptr::null(),
+                        ptr::null(),
+                        SW_SHOWNORMAL,
+                    );
+                });
+            }
+            THEME_MENU | MODE_MENU => {
+                self.selector = if self.selector == Some(id) {
+                    None
+                } else {
+                    Some(id)
+                };
+                self.animate(true);
+            }
+            THEME_FIRST..=319 => {
+                let theme = [
+                    settings::ThemeMode::System,
+                    settings::ThemeMode::Dark,
+                    settings::ThemeMode::Light,
+                ][(id - THEME_FIRST) as usize];
+                self.set(|config| {
+                    config.theme = theme;
+                    config.dark = theme == settings::ThemeMode::Dark;
+                });
+                self.selector = None;
+            }
+            FOLLOW_ACCENT => {
+                self.set(|config| config.follow_accent = !config.follow_accent);
+            }
+            CUSTOM_ACCENT => {
+                let mut colors = [0; 16];
+                let mut dialog: CHOOSECOLORW = std::mem::zeroed();
+                dialog.lStructSize = std::mem::size_of::<CHOOSECOLORW>() as u32;
+                dialog.hwndOwner = self.hwnd;
+                dialog.rgbResult = self.config.custom_accent;
+                dialog.lpCustColors = colors.as_mut_ptr();
+                dialog.Flags = CC_FULLOPEN | CC_RGBINIT;
+                if ChooseColorW(&mut dialog) != 0 {
+                    self.set(|config| config.custom_accent = dialog.rgbResult);
                 }
+            }
+            ANIMATIONS => {
+                self.set(|config| config.animations = !config.animations);
+                self.animate(false);
+            }
+            START_MIN => {
+                self.set(|config| config.start_minimized = !config.start_minimized);
+            }
+            STARTUP if !self.startup_busy => {
+                self.startup_busy = true;
+                let requested = !self.startup;
+                self.local(move || {
+                    LocalWork::Startup(requested, settings::set_startup(requested).is_ok())
+                });
             }
             CLOSE_TRAY => {
                 self.set(|config| config.close_to_tray = !config.close_to_tray);
@@ -436,9 +709,8 @@ impl App {
                 self.set(|config| config.remote_allowed = !config.remote_allowed);
             }
             DISCOVER => {
-                if self.set(|config| config.discover_lan = !config.discover_lan) {
-                    self.sync_discovery();
-                }
+                self.set(|config| config.discover_lan = !config.discover_lan);
+                self.sync_discovery();
             }
             SENSITIVE => {
                 self.set(|config| config.sensitive_filter = !config.sensitive_filter);
@@ -451,38 +723,38 @@ impl App {
                     NotificationMode::Full,
                 ][(id - MODE) as usize];
                 self.set(|config| config.notification_mode = mode);
+                self.selector = None;
+                self.animate(true);
             }
-            EXCLUSIONS if !self.edit.is_null() => {
-                let mut text = vec![0; 4097];
-                let count = GetWindowTextW(self.edit, text.as_mut_ptr(), text.len() as i32);
-                let text = String::from_utf16_lossy(&text[..count.max(0) as usize]);
-                let mut apps: Vec<_> = text
-                    .split(',')
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .map(str::to_owned)
-                    .collect();
-                if apps.len() > 256
-                    || apps.iter().any(|s| {
-                        s.len() > 128
-                            || !s
-                                .bytes()
-                                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
-                    })
-                {
-                    self.status = "Use comma-separated Android app IDs.".into();
-                } else {
-                    apps.sort_unstable();
-                    apps.dedup();
-                    self.set(|config| config.excluded_apps = apps);
+            APP_PREF..=327 if self.config.mock => {
+                let pkg = view::APPS[(id - APP_PREF) as usize].3;
+                self.set(|config| {
+                    if config.excluded_apps.iter().any(|p| p == pkg) {
+                        config.excluded_apps.retain(|p| p != pkg);
+                    } else if config.excluded_apps.len() < 256 {
+                        config.excluded_apps.push(pkg.into());
+                    }
+                });
+            }
+            DESKTOP_ALERTS => {
+                self.set(|config| config.desktop_notifications = !config.desktop_notifications);
+            }
+            DISMISS_SYNC => {
+                self.set(|config| config.dismissal_sync = !config.dismissal_sync);
+            }
+            DISMISS..=333 => {
+                let index = (id - DISMISS) as usize;
+                self.dismissed[index] = true;
+                if self.config.animations {
+                    self.dismiss_animation = Some((index, view::Tween::new(170)));
+                    SetTimer(self.hwnd, 3, 16, None);
                 }
             }
-            DISMISS => self.dismissed = true,
             CHECK => self.check(true),
             INSTALL => self.install(),
             POSTPONE | SKIP => {
                 if let Some(version) = self.offer.as_ref().map(|offer| offer.version.clone()) {
-                    if self.set(|config| {
+                    self.set(|config| {
                         if id == SKIP {
                             config.skipped = Some(version);
                             config.postponed = None;
@@ -491,17 +763,20 @@ impl App {
                             config.postpone_until = now().saturating_add(24 * 60 * 60);
                             config.skipped = None;
                         }
-                    }) {
-                        self.update_status = if id == SKIP {
-                            "This release was skipped."
-                        } else {
-                            "Installation postponed for 24 hours."
-                        }
-                        .into();
+                    });
+                    self.update_status = if id == SKIP {
+                        "This release was skipped."
+                    } else {
+                        "Installation postponed for 24 hours."
                     }
+                    .into();
                 }
             }
             _ => {}
+        }
+        if before != self.base_theme() {
+            self.old_theme = Some(current_colors);
+            self.animate(false);
         }
     }
 
@@ -584,6 +859,14 @@ impl App {
         DragFinish(drop);
     }
 
+    unsafe fn drop_paths(&mut self, paths: *mut Vec<PathBuf>) {
+        let paths = std::mem::take(&mut *paths);
+        self.go(FILES, 0);
+        for path in paths {
+            self.add_path(path);
+        }
+    }
+
     pub unsafe fn message(&mut self, message: u32, w: WPARAM, l: LPARAM) -> Option<LRESULT> {
         match message {
             ACTIVATE => self.show(),
@@ -591,7 +874,7 @@ impl App {
                 WM_LBUTTONDBLCLK => self.show(),
                 WM_CONTEXTMENU | WM_RBUTTONUP => self.tray_menu(),
                 NIN_BALLOONUSERCLICK => {
-                    self.bring_to(SETTINGS, 9);
+                    self.bring_to(SETTINGS, 6);
                     self.rebuild();
                 }
                 _ => {}
@@ -599,7 +882,12 @@ impl App {
             WM_CLOSE => {
                 if self.config.close_to_tray && self.tray.managed {
                     KillTimer(self.hwnd, 3);
-                    self.transition = 0;
+                    self.transition = None;
+                    self.hover_tracks.clear();
+                    self.dismiss_animation = None;
+                    self.pointer = None;
+                    self.old_theme = None;
+                    self.switching = None;
                     ShowWindow(self.hwnd, SW_HIDE);
                 } else {
                     self.command(EXIT);
@@ -608,7 +896,12 @@ impl App {
             WM_SIZE => {
                 if w as u32 == SIZE_MINIMIZED {
                     KillTimer(self.hwnd, 3);
-                    self.transition = 0;
+                    self.transition = None;
+                    self.hover_tracks.clear();
+                    self.dismiss_animation = None;
+                    self.pointer = None;
+                    self.old_theme = None;
+                    self.switching = None;
                     if self.config.minimize_to_tray && self.tray.managed {
                         ShowWindow(self.hwnd, SW_HIDE);
                     }
@@ -632,6 +925,18 @@ impl App {
             }
             WM_ERASEBKGND => return Some(1),
             WM_PAINT => self.paint(),
+            WM_NOTIFY if l != 0 && !self.slider.is_null() => {
+                use windows_sys::Win32::UI::Controls::*;
+                let head = &*(l as *const NMHDR);
+                if head.hwndFrom == self.slider && head.code == NM_CUSTOMDRAW {
+                    let draw = &*(l as *const NMCUSTOMDRAW);
+                    if draw.dwDrawStage == CDDS_PREPAINT {
+                        self.draw_slider(draw);
+                        return Some(CDRF_SKIPDEFAULT as isize);
+                    }
+                }
+                return None;
+            }
             WM_DRAWITEM => return Some(self.draw_button(&*(l as *const DRAWITEMSTRUCT)) as isize),
             WM_VSCROLL => {
                 let command = (w & 0xffff) as i32;
@@ -662,7 +967,15 @@ impl App {
                 }
             }
             WM_DROPFILES => {
-                self.drop_files(w as HDROP);
+                if l != 0 {
+                    unsafe {
+                        self.drop_paths(w as *mut Vec<PathBuf>);
+                    }
+                } else {
+                    self.drop_files(w as HDROP);
+                }
+                self.dragging = false;
+                self.animate(true);
                 self.rebuild();
             }
             WM_CLIPBOARDUPDATE => {
@@ -687,28 +1000,155 @@ impl App {
                     KillTimer(self.hwnd, 1);
                 }
                 self.check(false);
-                if IsWindowVisible(self.hwnd) != 0 && self.page == SETTINGS && self.category == 9 {
+                if IsWindowVisible(self.hwnd) != 0 && self.page == SETTINGS && self.category == 6 {
                     self.rebuild();
                 }
             }
             WM_TIMER if w == 3 => {
-                if self.transition >= 6
-                    || IsWindowVisible(self.hwnd) == 0
-                    || IsIconic(self.hwnd) != 0
+                let visible = IsWindowVisible(self.hwnd) != 0 && IsIconic(self.hwnd) == 0;
+                self.hover_tracks
+                    .retain(|track| track.3.value() < 1.0 && visible);
+                if self.animation_value() >= 1.0 || !visible {
+                    self.transition = None;
+                    self.page_motion = false;
+                    self.prior_page = self.page;
+                    self.prior_category = self.category;
+                    self.old_theme = None;
+                    self.switching = None;
+                }
+                if self
+                    .dismiss_animation
+                    .as_ref()
+                    .is_some_and(|(_, tween)| tween.value() >= 1.0 || !visible)
+                {
+                    self.dismiss_animation = None;
+                    self.rebuild();
+                }
+                if self.transition.is_none()
+                    && self.hover_tracks.is_empty()
+                    && self.dismiss_animation.is_none()
                 {
                     KillTimer(self.hwnd, 3);
-                    self.transition = 0;
-                } else {
-                    self.transition += 1;
                 }
-                InvalidateRect(self.hwnd, ptr::null(), 0);
+                self.redraw();
+            }
+            view::HOVER => {
+                let id = w as u16;
+                let on = l != 0;
+                let changed = if on {
+                    self.pointer != Some(id)
+                } else {
+                    self.pointer == Some(id)
+                };
+                if changed {
+                    let old = self.hover_value(id);
+                    if on {
+                        self.pointer = Some(id);
+                    } else {
+                        self.pointer = None;
+                    }
+                    self.hover_tracks.retain(|track| track.0 != id);
+                    if self.config.animations
+                        && IsWindowVisible(self.hwnd) != 0
+                        && IsIconic(self.hwnd) == 0
+                    {
+                        self.hover_tracks.push((id, old, on, view::Tween::new(135)));
+                        SetTimer(self.hwnd, 3, 16, None);
+                    }
+                    self.redraw();
+                }
+            }
+            DRAG_STATE => {
+                let dragging = w != 0;
+                if self.dragging != dragging {
+                    self.dragging = dragging;
+                    if dragging {
+                        self.go(FILES, 0);
+                    }
+                    self.animate(false);
+                    self.rebuild();
+                }
+            }
+            WM_HSCROLL if l as HWND == self.slider && !self.slider.is_null() => {
+                const TBM_GETPOS: u32 = WM_USER;
+                let value = SendMessageW(self.slider, TBM_GETPOS, 0, 0).clamp(0, 30) as u8;
+                if self.config.gradient != value {
+                    let from = self.colors();
+                    self.config.gradient = value;
+                    self.old_theme = Some(from);
+                    self.animate(false);
+                    self.rebuild();
+                }
+                if (w & 0xffff) as i32 != SB_THUMBTRACK {
+                    self.saver
+                        .submit(self.root.clone(), self.hwnd as usize, self.config.clone());
+                }
+            }
+            WM_DWMCOLORIZATIONCOLORCHANGED => {
+                let from = self.base_theme();
+                self.system_accent = view::windows_accent();
+                if from != self.base_theme() {
+                    self.old_theme = Some(from);
+                    self.animate(false);
+                    self.redraw();
+                }
+            }
+            WM_SETTINGCHANGE | WM_THEMECHANGED => {
+                if !self.theme_pending {
+                    self.theme_pending = true;
+                    self.local(|| LocalWork::Theme(settings::system_dark()));
+                }
+            }
+            PREF_FAILED => {
+                self.status = "Windows couldn’t save the latest preference.".into();
+                self.rebuild();
+            }
+            LOCAL_WORK => {
+                while let Ok(work) = self.local_rx.try_recv() {
+                    match work {
+                        LocalWork::Startup(enabled, ok) => {
+                            self.startup_busy = false;
+                            if ok {
+                                self.startup = enabled;
+                            } else {
+                                self.status = "Windows couldn’t change launch at startup.".into();
+                            }
+                        }
+                        LocalWork::Theme(dark) => {
+                            let prior = self.base_theme();
+                            self.system_dark = dark;
+                            self.theme_pending = false;
+                            if prior != self.base_theme() {
+                                self.old_theme = Some(prior);
+                                self.animate(false);
+                            }
+                        }
+                        LocalWork::Discovery(result) => {
+                            self.lan_pending = false;
+                            if self.config.discover_lan {
+                                match result {
+                                    Ok(discovery) => {
+                                        self.discovery = Some(discovery);
+                                        self.lan_status = "LAN discovery active.".into();
+                                    }
+                                    Err(_) => {
+                                        self.lan_status = "LAN discovery couldn’t start.".into();
+                                        self.status = self.lan_status.clone();
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                self.rebuild();
             }
             PROGRESS => {
+                self.animate(false);
                 self.progress = Some(w as u32);
                 if IsWindowVisible(self.hwnd) != 0
                     && IsIconic(self.hwnd) == 0
                     && self.page == SETTINGS
-                    && self.category == 9
+                    && self.category == 6
                 {
                     self.rebuild();
                 }
@@ -733,6 +1173,11 @@ impl App {
 
 impl Drop for App {
     fn drop(&mut self) {
+        if self.drop_registered {
+            unsafe {
+                drop_target::unregister(self.hwnd);
+            }
+        }
         if self.clipboard_listening {
             unsafe {
                 RemoveClipboardFormatListener(self.hwnd);

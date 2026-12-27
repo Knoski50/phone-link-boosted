@@ -2,7 +2,10 @@
 
 ## Desktop UI
 
-Native Win32 uses a single UI thread with a blocking message pump. GDI draws the custom surface only when Windows invalidates it. Native button and edit controls provide focus, text entry and keyboard interaction. Per-Monitor V2 DPI awareness comes from the embedded application manifest. Page navigation uses a short, event-triggered transition. The animation timer stops when the window is minimized or hidden.
+Native Win32 uses a single UI thread with a blocking message pump. GDI draws the integrated title bar and custom surface. The renderer reuses its back buffer, fonts and gradient samples. Native controls provide keyboard and pointer interaction. Per-Monitor V2 DPI awareness comes from the embedded manifest. Window drag, maximize, and edge resize remain Win32 operations. The Windows 11 hover Snap Layout flyout is not integrated with the custom maximize button.
+
+Interaction animations use a single timer only while transitions or hover effects are active. The timer stops when the window is hidden or minimized. The file and color picker dialogs use Windows controls and inherit their platform appearance. The signed updater and transport code remain separate from the view.
+
 
 WinUI 3 provides modern controls and accessibility, with Windows App SDK deployment and runtime overhead. Slint offers compiled layouts and optional software rendering, with a renderer and platform integration layer. Native Win32 was chosen for its direct system integration and limited runtime footprint. Win32 requires more manual layout and accessibility work. The custom-drawn dashboard labels and metric cards currently have limited screen-reader coverage. There are no measured idle CPU, GPU, or memory numbers for this release.
 
@@ -10,7 +13,7 @@ WinUI 3 provides modern controls and accessibility, with Windows App SDK deploym
 
 - `crates/protocol` owns bounded, versioned application frames. It runs on a desktop test host and documents the Kotlin interoperability contract.
 - `crates/windows/src/platform/ui` presents Windows UI and owns local staging and the disconnected demo. The demo is opt-in and never authenticates a device.
-- `platform/settings` handles versioned JSON settings and current-user startup. Atomic replacement preserves the last complete settings file. Future schemas are refused by older binaries. Version 0 is migrated in memory and written as version 1 when settings next change.
+- `platform/settings` handles versioned JSON settings and current-user startup. A coalescing background writer saves preferences using atomic replacement. The existing dark/light preference migrates to an explicit theme selection. Future schemas are refused by older binaries. Version 0 is migrated in memory and written as version 1 when settings next change.
 - `platform/identity` creates a unique Ed25519 identity with Windows system randomness and DPAPI current-user protection. It has no hardware-backed credential yet. Windows account protection is the trust boundary for local files.
 - `platform/clipboard` observes Win32 clipboard notifications, respects supported privacy markers by default and keeps only a volatile recent digest for duplicate detection. The future remote-apply path will associate incoming IDs and fingerprints with the generated Windows event to prevent echo. Android will use a user-initiated share action.
 - `transport` defines the authenticated channel, route selection and capped reconnection backoff. `platform/lan` browses mDNS only when enabled and has a listener binding primitive for the pairing phase. This version opens no inbound application listener, advertises no device, and treats discovery events as unauthenticated hints.
@@ -27,6 +30,7 @@ For future remote connectivity, authenticated signaling must bind WebRTC DTLS ce
 | Version | Scope |
 | --- | --- |
 | 0.1.0 | Windows foundation, protocol, local identity and updater |
+| 0.1.1 | Windows interface and settings overhaul |
 | 0.2.0 | Android Kotlin and Jetpack Compose foundation, secure pairing and LAN sessions |
 | 0.3.0 | Streamed transfers and clipboard sharing |
 | 0.4.0 | Battery, device awareness and notification mirroring |

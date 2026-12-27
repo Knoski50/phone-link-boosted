@@ -1,75 +1,183 @@
 use super::*;
+use std::time::Instant;
+use windows_sys::Win32::{
+    Graphics::Dwm::DwmGetColorizationColor,
+    UI::{
+        Controls::WM_MOUSELEAVE,
+        Shell::{DefSubclassProc, SetWindowSubclass},
+    },
+};
 
-#[derive(Clone, Copy)]
-struct Theme {
-    bg: u32,
-    sidebar: u32,
-    panel: u32,
-    border: u32,
-    text: u32,
-    muted: u32,
-    accent: u32,
-    selected: u32,
+pub(super) const TITLE: i32 = 46;
+pub(super) const HOVER: u32 = WM_APP + 18;
+
+type Color = u32;
+const fn rgb(r: u32, g: u32, b: u32) -> Color {
+    r | g << 8 | b << 16
 }
-const fn rgb(r: u32, g: u32, b: u32) -> u32 {
-    r | (g << 8) | (b << 16)
+fn mix(a: Color, b: Color, amount: f32) -> Color {
+    let channel = |shift: u32| {
+        let x = ((a >> shift) & 255) as f32;
+        let y = ((b >> shift) & 255) as f32;
+        (x + (y - x) * amount).round() as u32
+    };
+    rgb(channel(0), channel(8), channel(16))
 }
-fn theme(dark: bool) -> Theme {
-    if dark {
-        Theme {
-            bg: rgb(15, 21, 33),
-            sidebar: rgb(19, 27, 42),
-            panel: rgb(23, 33, 50),
-            border: rgb(42, 57, 80),
-            text: rgb(242, 247, 255),
-            muted: rgb(163, 181, 207),
-            accent: rgb(126, 175, 255),
-            selected: rgb(36, 59, 97),
-        }
+
+pub(super) fn windows_accent() -> Color {
+    let (mut argb, mut opaque) = (0, 0);
+    if unsafe { DwmGetColorizationColor(&mut argb, &mut opaque) } >= 0 {
+        rgb((argb >> 16) & 255, (argb >> 8) & 255, argb & 255)
     } else {
-        Theme {
-            bg: rgb(244, 247, 252),
-            sidebar: rgb(233, 240, 251),
-            panel: rgb(255, 255, 255),
-            border: rgb(204, 216, 235),
-            text: rgb(22, 38, 64),
-            muted: rgb(76, 94, 123),
-            accent: rgb(29, 91, 207),
-            selected: rgb(215, 230, 255),
+        rgb(88, 151, 241)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) struct Theme {
+    base: Color,
+    wash: Color,
+    sidebar: Color,
+    surface: Color,
+    raised: Color,
+    stroke: Color,
+    text: Color,
+    muted: Color,
+    accent: Color,
+    tint: Color,
+}
+
+impl Theme {
+    pub(super) fn blend(self, end: Self, progress: f32) -> Self {
+        let lerp = |a, b| mix(a, b, progress);
+        Self {
+            base: lerp(self.base, end.base),
+            wash: lerp(self.wash, end.wash),
+            sidebar: lerp(self.sidebar, end.sidebar),
+            surface: lerp(self.surface, end.surface),
+            raised: lerp(self.raised, end.raised),
+            stroke: lerp(self.stroke, end.stroke),
+            text: lerp(self.text, end.text),
+            muted: lerp(self.muted, end.muted),
+            accent: lerp(self.accent, end.accent),
+            tint: lerp(self.tint, end.tint),
         }
     }
 }
 
-const SIDEBAR: i32 = 176;
+pub(super) fn palette(dark: bool, accent: Color, gradient: u8) -> Theme {
+    let base = if dark {
+        rgb(20, 22, 28)
+    } else {
+        rgb(246, 247, 250)
+    };
+    let muted = if dark {
+        rgb(171, 177, 191)
+    } else {
+        rgb(82, 90, 107)
+    };
+    let readable = if dark {
+        mix(accent, rgb(235, 244, 255), 0.68)
+    } else {
+        mix(accent, rgb(11, 23, 44), 0.78)
+    };
+    let strength = gradient as f32 / 100.0;
+    Theme {
+        base,
+        wash: mix(base, accent, strength),
+        sidebar: mix(
+            if dark {
+                rgb(24, 27, 34)
+            } else {
+                rgb(235, 238, 245)
+            },
+            accent,
+            strength * 0.5,
+        ),
+        surface: if dark {
+            rgb(29, 32, 41)
+        } else {
+            rgb(255, 255, 255)
+        },
+        raised: if dark {
+            rgb(39, 43, 54)
+        } else {
+            rgb(232, 236, 244)
+        },
+        stroke: if dark {
+            rgb(47, 51, 62)
+        } else {
+            rgb(211, 217, 228)
+        },
+        text: if dark {
+            rgb(242, 245, 252)
+        } else {
+            rgb(24, 31, 45)
+        },
+        muted,
+        accent: readable,
+        tint: mix(base, accent, if dark { 0.18 } else { 0.2 }),
+    }
+}
 
-struct Label {
-    rect: RECT,
-    value: String,
-    size: usize,
-    color: u32,
-    nav: bool,
+pub(super) const APPS: [(&str, &str, &str, &str); 3] = [
+    ("✉", "Messages", "New conversation", "com.example.messages"),
+    (
+        "▦",
+        "Calendar",
+        "Design review tomorrow",
+        "com.example.calendar",
+    ),
+    ("▤", "Notes", "Shared note", "com.example.notes"),
+];
+
+#[derive(Clone, Copy)]
+enum Ink {
+    Text,
+    Muted,
+    Accent,
 }
-struct Panel {
-    rect: RECT,
-    nav: bool,
+#[derive(Clone, Copy)]
+enum Style {
+    Nav,
+    Category,
+    Caption,
+    Plain,
+    Primary,
+    Switch(bool),
+    Choice,
 }
+
 struct Action {
-    rect: RECT,
+    area: RECT,
     id: u16,
-    text: String,
-    primary: bool,
+    label: String,
+    icon: &'static str,
+    fixed: bool,
     active: bool,
-    nav: bool,
+    style: Style,
     handle: HWND,
+}
+enum Item {
+    Text(RECT, String, usize, Ink, bool),
+    Surface(RECT, bool),
+    Badge(RECT, String),
+    Rule(RECT),
+    Meter(RECT, u16, f32),
+    Phone(RECT, bool),
+    DropZone(RECT),
 }
 
 #[derive(Default)]
 pub(super) struct Visual {
-    fonts: [HFONT; 4],
-    labels: Vec<Label>,
-    panels: Vec<Panel>,
+    items: Vec<Item>,
     actions: Vec<Action>,
-    edit: Option<RECT>,
+    fonts: [HFONT; 5],
+    font_dpi: i32,
+    aside: i32,
+    body: i32,
+    slider_area: Option<RECT>,
+    dismiss_region: Option<RECT>,
 }
 
 impl Drop for Visual {
@@ -89,1163 +197,915 @@ impl Drop for Visual {
     }
 }
 
-fn rect(x: i32, y: i32, width: i32, height: i32) -> RECT {
+pub(super) struct FrameStore {
+    dc: HDC,
+    image: HBITMAP,
+    previous: HGDIOBJ,
+    size: (i32, i32),
+    gradient: [u32; 128],
+    gradient_key: Option<(Color, Color)>,
+}
+
+impl Default for FrameStore {
+    fn default() -> Self {
+        Self {
+            dc: ptr::null_mut(),
+            image: ptr::null_mut(),
+            previous: ptr::null_mut(),
+            size: (0, 0),
+            gradient: [0; 128],
+            gradient_key: None,
+        }
+    }
+}
+
+impl FrameStore {
+    unsafe fn canvas(&mut self, screen: HDC, w: i32, h: i32) -> HDC {
+        if self.size != (w, h) {
+            self.release();
+            self.dc = CreateCompatibleDC(screen);
+            self.image = CreateCompatibleBitmap(screen, w, h);
+            if !self.dc.is_null() && !self.image.is_null() {
+                self.previous = SelectObject(self.dc, self.image);
+                self.size = (w, h);
+            } else {
+                self.release();
+            }
+        }
+        if self.dc.is_null() {
+            screen
+        } else {
+            self.dc
+        }
+    }
+
+    unsafe fn release(&mut self) {
+        if !self.dc.is_null() {
+            if !self.previous.is_null() {
+                SelectObject(self.dc, self.previous);
+            }
+            DeleteDC(self.dc);
+        }
+        if !self.image.is_null() {
+            DeleteObject(self.image);
+        }
+        self.dc = ptr::null_mut();
+        self.image = ptr::null_mut();
+        self.previous = ptr::null_mut();
+        self.size = (0, 0);
+    }
+
+    unsafe fn background(&mut self, dc: HDC, area: RECT, theme: Theme) {
+        if theme.wash == theme.base {
+            fill(dc, area, theme.base);
+            return;
+        }
+        if self.gradient_key != Some((theme.wash, theme.base)) {
+            self.gradient_key = Some((theme.wash, theme.base));
+            for (index, pixel) in self.gradient.iter_mut().enumerate() {
+                let color = mix(theme.wash, theme.base, index as f32 / 127.0);
+                *pixel = ((color & 255) << 16) | (color & 0xff00) | (color >> 16);
+            }
+        }
+        let mut info: BITMAPINFO = std::mem::zeroed();
+        info.bmiHeader.biSize = std::mem::size_of::<BITMAPINFOHEADER>() as u32;
+        info.bmiHeader.biWidth = 1;
+        info.bmiHeader.biHeight = -128;
+        info.bmiHeader.biPlanes = 1;
+        info.bmiHeader.biBitCount = 32;
+        StretchDIBits(
+            dc,
+            0,
+            0,
+            area.right,
+            area.bottom,
+            0,
+            0,
+            1,
+            128,
+            self.gradient.as_ptr().cast(),
+            &info,
+            DIB_RGB_COLORS,
+            SRCCOPY,
+        );
+    }
+}
+
+impl Drop for FrameStore {
+    fn drop(&mut self) {
+        unsafe {
+            self.release();
+        }
+    }
+}
+
+pub(super) struct Tween {
+    started: Instant,
+    milliseconds: u64,
+}
+impl Tween {
+    pub(super) fn new(milliseconds: u64) -> Self {
+        Self {
+            started: Instant::now(),
+            milliseconds,
+        }
+    }
+    pub(super) fn value(&self) -> f32 {
+        let t = (self.started.elapsed().as_secs_f32() * 1000.0 / self.milliseconds as f32).min(1.0);
+        1.0 - (1.0 - t).powi(3)
+    }
+}
+
+fn rect(x: i32, y: i32, w: i32, h: i32) -> RECT {
     RECT {
         left: x,
         top: y,
-        right: x + width,
-        bottom: y + height,
+        right: x + w,
+        bottom: y + h,
     }
+}
+fn shift(mut area: RECT, y: i32) -> RECT {
+    area.top += y;
+    area.bottom += y;
+    area
 }
 
 struct Layout {
-    visual: Visual,
-    theme: Theme,
+    v: Visual,
     x: i32,
-    w: i32,
     y: i32,
+    w: i32,
 }
-
 impl Layout {
-    fn label(
-        &mut self,
-        x: i32,
-        y: i32,
-        w: i32,
-        h: i32,
-        value: impl Into<String>,
-        size: usize,
-        color: u32,
-        nav: bool,
-    ) {
-        self.visual.labels.push(Label {
-            rect: rect(x, y, w, h),
-            value: value.into(),
-            size,
-            color,
-            nav,
-        });
+    fn text(&mut self, area: RECT, value: impl Into<String>, size: usize, ink: Ink, fixed: bool) {
+        self.v
+            .items
+            .push(Item::Text(area, value.into(), size, ink, fixed));
     }
-
-    fn line(&mut self, value: impl Into<String>, size: usize, color: u32, height: i32) {
-        self.label(self.x, self.y, self.w, height, value, size, color, false);
-        self.y += height;
+    fn line(&mut self, value: impl Into<String>, size: usize, ink: Ink, h: i32) {
+        self.text(rect(self.x, self.y, self.w, h), value, size, ink, false);
+        self.y += h;
     }
-
-    fn heading(&mut self, section: &str, title: &str, subtitle: &str) {
-        self.line(section, 0, self.theme.accent, 24);
-        self.line(title, 3, self.theme.text, 45);
-        self.line(subtitle, 1, self.theme.muted, 35);
+    fn surface(&mut self, area: RECT) {
+        self.v.items.push(Item::Surface(area, false));
     }
-
-    fn panel(&mut self, x: i32, y: i32, w: i32, h: i32) {
-        self.visual.panels.push(Panel {
-            rect: rect(x, y, w, h),
-            nav: false,
-        });
-    }
-
     fn button(
         &mut self,
-        x: i32,
-        y: i32,
-        width: i32,
+        area: RECT,
         id: u16,
-        text: impl Into<String>,
-        primary: bool,
+        label: impl Into<String>,
+        icon: &'static str,
+        style: Style,
+        fixed: bool,
         active: bool,
-        nav: bool,
     ) {
-        self.visual.actions.push(Action {
-            rect: rect(x, y, width, 36),
+        self.v.actions.push(Action {
+            area,
             id,
-            text: text.into(),
-            primary,
+            label: label.into(),
+            icon,
+            fixed,
             active,
-            nav,
+            style,
             handle: ptr::null_mut(),
         });
     }
-
-    fn tabs(&mut self, names: &[&str], columns: i32, base: u16, selected: usize) {
-        let width = (self.w - 8 * (columns - 1)) / columns;
-        for (i, name) in names.iter().enumerate() {
-            self.button(
-                self.x + (width + 8) * (i as i32 % columns),
-                self.y + 43 * (i as i32 / columns),
-                width,
-                base + i as u16,
-                *name,
-                false,
-                selected == i,
+    fn action(&mut self, x: i32, y: i32, w: i32, id: u16, label: &str, primary: bool) {
+        self.button(
+            rect(x, y, w, 33),
+            id,
+            label,
+            "",
+            if primary {
+                Style::Primary
+            } else {
+                Style::Plain
+            },
+            false,
+            false,
+        );
+    }
+    fn rule(&mut self) {
+        self.v
+            .items
+            .push(Item::Rule(rect(self.x, self.y, self.w, 1)));
+    }
+    fn section(&mut self, name: &str) {
+        self.y += 12;
+        self.line(name, 2, Ink::Text, 31);
+    }
+    fn row(&mut self, label: &str, detail: &str, id: u16, value: &str, style: Style) {
+        let control = match style {
+            Style::Switch(_) => 52,
+            Style::Choice => 140,
+            _ => 124,
+        };
+        self.text(
+            rect(self.x, self.y + 9, self.w - control - 15, 23),
+            label,
+            1,
+            Ink::Text,
+            false,
+        );
+        if !detail.is_empty() {
+            self.text(
+                rect(self.x, self.y + 32, self.w - control - 15, 34),
+                detail,
+                0,
+                Ink::Muted,
                 false,
             );
         }
-        self.y += 43 * ((names.len() as i32 + columns - 1) / columns) + 14;
-    }
-
-    fn setting(&mut self, title: &str, detail: &str, id: u16, action: &str, enabled: bool) {
-        let x = self.x;
-        let y = self.y;
-        let w = self.w;
-        self.panel(x, y, w, 77);
-        self.label(
-            x + 16,
-            y + 12,
-            w - 175,
-            25,
-            title,
-            2,
-            self.theme.text,
-            false,
-        );
-        self.label(
-            x + 16,
-            y + 37,
-            w - 175,
-            34,
-            detail,
-            0,
-            self.theme.muted,
-            false,
-        );
-        self.button(x + w - 142, y + 20, 126, id, action, false, enabled, false);
-        self.y += 86;
-    }
-
-    fn toggle(&mut self, title: &str, detail: &str, id: u16, active: bool) {
-        self.setting(title, detail, id, if active { "On" } else { "Off" }, active);
-    }
-
-    fn metric(&mut self, x: i32, width: i32, title: &str, value: &str, detail: &str) {
-        self.panel(x, self.y, width, 102);
-        self.label(
-            x + 13,
-            self.y + 11,
-            width - 24,
-            23,
-            title,
-            0,
-            self.theme.muted,
-            false,
-        );
-        self.label(
-            x + 13,
-            self.y + 34,
-            width - 24,
-            32,
+        self.button(
+            rect(self.x + self.w - control, self.y + 9, control, 33),
+            id,
             value,
-            2,
-            self.theme.text,
+            "",
+            style,
+            false,
             false,
         );
-        self.label(
-            x + 13,
-            self.y + 69,
-            width - 24,
-            31,
+        self.y += if detail.is_empty() { 49 } else { 64 };
+        self.rule();
+    }
+    fn toggle(&mut self, label: &str, detail: &str, id: u16, on: bool) {
+        self.row(
+            label,
             detail,
-            0,
-            self.theme.muted,
-            false,
+            id,
+            &format!("{label}, {}", if on { "on" } else { "off" }),
+            Style::Switch(on),
         );
+    }
+    fn meter(&mut self, area: RECT, id: u16, fraction: f32) {
+        self.v.items.push(Item::Meter(area, id, fraction));
     }
 }
 
-// Deliberately disconnected fixture. No production status is populated by this data.
-mod preview {
-    pub const PHONE: &str = "Studio phone";
-    pub const MODEL: &str = "Example Android · LAN · Wi-Fi";
-    pub const BATTERY: &str = "80%";
-    pub const STORAGE: &str = "42 GB";
-    pub const SYNC: &str = "Example · 09:42";
-    pub const APPS: [(&str, &str, &str, &str); 3] = [
-        ("M", "Messages", "New conversation", "com.example.messages"),
-        ("C", "Calendar", "Design review", "com.example.calendar"),
-        ("N", "Notes", "Shared note", "com.example.notes"),
-    ];
-}
+mod pages;
 
 impl App {
-    fn make_layout(&self, width: i32, height: i32) -> Layout {
-        let theme = theme(self.config.dark);
-        let mut lay = Layout {
-            visual: Visual::default(),
-            theme,
-            x: SIDEBAR + 24,
-            w: (width - SIDEBAR - 48).max(415),
-            y: 26,
-        };
-        lay.label(57, 25, 113, 32, "MobSync", 2, theme.text, true);
-        lay.label(
-            19,
-            62,
-            150,
-            43,
-            "Two devices. One connection.",
-            0,
-            theme.muted,
-            true,
-        );
-        for (i, label) in ["Overview", "Files", "Notifications", "Settings"]
-            .iter()
-            .enumerate()
-        {
-            let id = OVERVIEW + i as u16;
-            lay.button(
-                13,
-                116 + i as i32 * 47,
-                150,
-                id,
-                *label,
-                false,
-                id == self.page,
-                true,
-            );
-        }
-        lay.label(
-            18,
-            height - 76,
-            150,
-            23,
-            "●  Disconnected",
-            0,
-            theme.muted,
-            true,
-        );
-        lay.label(
-            18,
-            height - 46,
-            150,
-            23,
-            format!("Windows · v{}", updater::CURRENT),
-            0,
-            theme.muted,
-            true,
-        );
-        match self.page {
-            OVERVIEW => self.overview(&mut lay),
-            FILES => self.files(&mut lay),
-            NOTIFICATIONS => self.notifications(&mut lay),
-            _ => self.settings_view(&mut lay),
-        }
-        if !self.status.is_empty() {
-            lay.y += 8;
-            lay.line(&self.status, 1, theme.accent, 45);
-        }
-        lay.y += 18;
-        lay
-    }
-
-    fn overview(&self, lay: &mut Layout) {
-        let t = lay.theme;
-        lay.heading(
-            "DEVICE OVERVIEW",
-            "Overview",
-            "Your phone and PC at a glance.",
-        );
-        let x = lay.x;
-        let y = lay.y;
-        let w = lay.w;
-        lay.panel(x, y, w, 101);
-        lay.label(
-            x + 16,
-            y + 12,
-            w - 36,
-            20,
-            if self.config.mock {
-                "DEMO DEVICE  ·  NO REAL CONNECTION"
-            } else {
-                "DISCONNECTED"
-            },
-            0,
-            t.accent,
-            false,
-        );
-        lay.label(
-            x + 16,
-            y + 34,
-            w - 36,
-            30,
-            if self.config.mock {
-                preview::PHONE
-            } else {
-                "No phone connected"
-            },
-            2,
-            t.text,
-            false,
-        );
-        lay.label(
-            x + 16,
-            y + 66,
-            w - 36,
-            27,
-            if self.config.mock {
-                preview::MODEL
-            } else {
-                "Secure Android pairing arrives in v0.2.0."
-            },
-            1,
-            t.muted,
-            false,
-        );
-        lay.y += 114;
-        let metric_width = (w - 20) / 3;
-        let mock = self.config.mock;
-        lay.metric(
-            x,
-            metric_width,
-            "Battery",
-            if mock { preview::BATTERY } else { "—" },
-            if mock {
-                "Charging · demo"
-            } else {
-                "Awaiting phone"
-            },
-        );
-        lay.metric(
-            x + metric_width + 10,
-            metric_width,
-            "Available storage",
-            if mock { preview::STORAGE } else { "—" },
-            if mock {
-                "Demo capacity"
-            } else {
-                "Awaiting phone"
-            },
-        );
-        lay.metric(
-            x + 2 * (metric_width + 10),
-            metric_width,
-            "Last sync",
-            if mock { preview::SYNC } else { "—" },
-            if mock {
-                "Stale demo value"
-            } else {
-                "No sync recorded"
-            },
-        );
-        lay.y += 120;
-        lay.button(x, lay.y, 130, SEND, "Quick send", true, false, false);
-        lay.button(
-            x + 140,
-            lay.y,
-            169,
-            PAUSE,
-            if self.config.clipboard_paused {
-                "Resume clipboard"
-            } else {
-                "Pause clipboard"
-            },
-            false,
-            false,
-            false,
-        );
-        lay.y += 50;
-        lay.line("Active notifications", 2, t.text, 29);
-        let apps = self.visible_apps();
-        if apps.is_empty() {
-            lay.line("No active notifications.", 1, t.muted, 32);
-        } else {
-            let width = (w - 16) / 3;
-            for (i, (glyph, app, _, _)) in apps.iter().enumerate() {
-                let x = x + i as i32 * (width + 8);
-                lay.panel(x, lay.y, width, 38);
-                lay.label(
-                    x + 8,
-                    lay.y + 10,
-                    width - 16,
-                    24,
-                    format!("{glyph}   {app} · 1"),
-                    0,
-                    t.text,
-                    false,
-                );
-            }
-            lay.y += 50;
-        }
-        lay.line("Recent transfers", 2, t.text, 29);
-        lay.line(
-            if mock {
-                "Demo · Studio brief.pdf · Sent"
-            } else {
-                "No completed transfers."
-            },
-            1,
-            t.muted,
-            30,
-        );
-    }
-
-    fn files(&self, lay: &mut Layout) {
-        let t = lay.theme;
-        lay.heading(
-            "FILE TRANSFERS",
-            "Files",
-            "Stage files and folders locally for review.",
-        );
-        lay.panel(lay.x, lay.y, lay.w, 134);
-        lay.label(
-            lay.x + 17,
-            lay.y + 14,
-            lay.w - 34,
-            30,
-            "Drop files or folders here",
-            2,
-            t.text,
-            false,
-        );
-        lay.label(
-            lay.x + 17,
-            lay.y + 45,
-            lay.w - 34,
-            35,
-            "Live transfers become available after secure pairing and transfer support.",
-            1,
-            t.muted,
-            false,
-        );
-        lay.button(
-            lay.x + 17,
-            lay.y + 84,
-            119,
-            SEND,
-            "Select files",
-            true,
-            false,
-            false,
-        );
-        lay.button(
-            lay.x + 145,
-            lay.y + 84,
-            132,
-            SEND_FOLDER,
-            "Select folder",
-            false,
-            false,
-            false,
-        );
-        lay.y += 148;
-        lay.line(
-            format!("Outgoing queue  ·  {}", self.staged.len()),
-            2,
-            t.text,
-            31,
-        );
-        if self.staged.is_empty() {
-            lay.line("No items staged.", 1, t.muted, 30);
-        }
-        for path in &self.staged {
-            let name = path
-                .file_name()
-                .unwrap_or(path.as_os_str())
-                .to_string_lossy();
-            lay.line(format!("{name}  ·  Staged locally"), 1, t.muted, 28);
-        }
-        if !self.staged.is_empty() {
-            lay.button(
-                lay.x,
-                lay.y,
-                132,
-                REMOVE_FIRST,
-                "Remove first",
-                false,
-                false,
-                false,
-            );
-            lay.button(
-                lay.x + 142,
-                lay.y,
-                120,
-                CLEAR,
-                "Clear queue",
-                false,
-                false,
-                false,
-            );
-            lay.y += 49;
-        }
-        if self.config.mock {
-            let (detail, cancel) = match self.demo_transfer {
-                DemoTransfer::Sending => ("42% · 3.8 MB/s · About 12 seconds", true),
-                DemoTransfer::Canceled => ("Canceled · 42% saved", false),
-                DemoTransfer::Resumed => ("68% · 4.1 MB/s · About 6 seconds", true),
-            };
-            lay.line("Demo outgoing · Studio photos.zip", 2, t.accent, 29);
-            lay.line(detail, 1, t.muted, 32);
-            if cancel {
-                lay.button(
-                    lay.x,
-                    lay.y,
-                    122,
-                    DEMO_CANCEL,
-                    "Cancel demo",
-                    false,
-                    false,
-                    false,
-                );
-            } else {
-                lay.button(
-                    lay.x,
-                    lay.y,
-                    122,
-                    DEMO_RETRY,
-                    "Retry demo",
-                    false,
-                    false,
-                    false,
-                );
-                lay.button(
-                    lay.x + 132,
-                    lay.y,
-                    132,
-                    DEMO_RESUME,
-                    "Resume demo",
-                    false,
-                    false,
-                    false,
-                );
-            }
-            lay.y += 48;
-        }
-        lay.line("Incoming queue", 2, t.text, 29);
-        lay.line(
-            if self.config.mock {
-                "Demo · Reference.png · Waiting for approval"
-            } else {
-                "No incoming transfers."
-            },
-            1,
-            t.muted,
-            31,
-        );
-        lay.line("Transfer history", 2, t.text, 29);
-        lay.line(
-            if self.config.mock {
-                "Demo · Studio brief.pdf · 2.4 MB · Sent"
-            } else {
-                "No completed transfers."
-            },
-            1,
-            t.muted,
-            32,
-        );
-        lay.setting(
-            "Download location",
-            &self.config.downloads.to_string_lossy(),
-            DOWNLOADS,
-            "Browse…",
-            false,
-        );
-    }
-
-    fn visible_apps(&self) -> Vec<(&'static str, &'static str, &'static str, &'static str)> {
-        if !self.config.mock
-            || self.dismissed
-            || self.config.notification_mode == NotificationMode::Disabled
-        {
-            return Vec::new();
-        }
-        preview::APPS
-            .into_iter()
-            .filter(|(_, _, _, id)| !self.config.excluded_apps.iter().any(|app| app == id))
-            .collect()
-    }
-
-    fn notification_options(&self, lay: &mut Layout) {
-        let t = lay.theme;
-        let mode = match self.config.notification_mode {
-            NotificationMode::Disabled => 0,
-            NotificationMode::IconsOnly => 1,
-            NotificationMode::AppAndTitle => 2,
-            NotificationMode::Full => 3,
-        };
-        lay.tabs(
-            &["Disabled", "Icons only", "App & title", "Full mirroring"],
-            2,
-            MODE,
-            mode,
-        );
-        lay.line(
-            [
-                "Notification delivery is disabled.",
-                "Only app identifiers and counts are allowed.",
-                "Android must remove message bodies before sending.",
-                "Full content and Windows pop-ups require Android support.",
-            ][mode],
-            1,
-            t.muted,
-            40,
-        );
-        lay.line("Exclude apps by Android package ID", 2, t.text, 29);
-        lay.line(
-            "Separate app IDs with commas. Use this for sensitive apps.",
-            0,
-            t.muted,
-            24,
-        );
-        lay.visual.edit = Some(rect(lay.x, lay.y + 4, lay.w - 135, 31));
-        lay.button(
-            lay.x + lay.w - 124,
-            lay.y,
-            124,
-            EXCLUSIONS,
-            "Save exclusions",
-            false,
-            false,
-            false,
-        );
-        lay.y += 52;
-    }
-
-    fn notifications(&self, lay: &mut Layout) {
-        let t = lay.theme;
-        lay.heading(
-            "NOTIFICATION PRIVACY",
-            "Notifications",
-            "Choose how much information Android may share.",
-        );
-        self.notification_options(lay);
-        let apps = self.visible_apps();
-        if apps.is_empty() {
-            lay.line("No active notifications.", 1, t.muted, 32);
-            return;
-        }
-        lay.line("Demo notifications", 2, t.accent, 30);
-        for (glyph, app, title, _) in apps {
-            lay.panel(lay.x, lay.y, lay.w, 61);
-            let name = if self.config.notification_mode == NotificationMode::IconsOnly {
-                format!("{glyph}  ·  1")
-            } else {
-                format!("{glyph}    {app}  ·  {title}")
-            };
-            lay.label(
-                lay.x + 15,
-                lay.y + 9,
-                lay.w - 30,
-                25,
-                name,
-                2,
-                t.text,
-                false,
-            );
-            if self.config.notification_mode == NotificationMode::Full {
-                lay.label(
-                    lay.x + 15,
-                    lay.y + 35,
-                    lay.w - 30,
-                    22,
-                    "Example message body",
-                    0,
-                    t.muted,
-                    false,
-                );
-            }
-            lay.y += 69;
-        }
-        lay.button(
-            lay.x,
-            lay.y,
-            161,
-            DISMISS,
-            "Dismiss demo items",
-            false,
-            false,
-            false,
-        );
-        lay.y += 46;
-    }
-
-    fn settings_view(&self, lay: &mut Layout) {
-        let t = lay.theme;
-        lay.heading("PREFERENCES", "Settings", "Manage MobSync on this PC.");
-        lay.tabs(&CATEGORIES, 3, CATEGORY, self.category);
-        lay.line(CATEGORIES[self.category], 2, t.text, 31);
-        match self.category {
-            0 => lay.toggle(
-                "Demo device",
-                "Preview sample data. The connection stays disconnected.",
-                MOCK,
-                self.config.mock,
-            ),
-            1 => lay.setting(
-                "Color theme",
-                "Choose the appearance for this window.",
-                DARK,
-                if self.config.dark { "Dark" } else { "Light" },
-                self.config.dark,
-            ),
-            2 => {
-                let identity = self
-                    .identity
-                    .as_ref()
-                    .map(|value| format!("Public identity: {value}"))
-                    .unwrap_or_else(|| "Local identity unavailable.".into());
-                lay.line(identity, 1, t.muted, 53);
-                lay.line("Private key material is protected by Windows DPAPI. Pairing and device replacement arrive in v0.2.0.", 1, t.muted, 54);
-            }
-            3 => {
-                lay.toggle(
-                    "LAN discovery",
-                    "Browse for MobSync mDNS services on this network.",
-                    DISCOVER,
-                    self.config.discover_lan,
-                );
-                lay.toggle(
-                    "Remote connectivity",
-                    "Save a preference for the future P2P transport.",
-                    REMOTE,
-                    self.config.remote_allowed,
-                );
-                lay.line("Route priority: LAN → Internet P2P → Relay", 1, t.muted, 34);
-            }
-            4 => {
-                lay.toggle(
-                    "Clipboard monitoring",
-                    "Observe Windows clipboard change events locally.",
-                    PAUSE,
-                    !self.config.clipboard_paused,
-                );
-                lay.toggle(
-                    "Sensitive content filter",
-                    "Honor Windows clipboard privacy markers.",
-                    SENSITIVE,
-                    self.config.sensitive_filter,
-                );
-                lay.line(
-                    if self.clipboard_seen {
-                        "A local text change was detected during this session."
-                    } else {
-                        "No local text changes detected during this session."
-                    },
-                    1,
-                    t.muted,
-                    39,
-                );
-            }
-            5 => self.notification_options(lay),
-            6 => lay.setting(
-                "Download location",
-                &self.config.downloads.to_string_lossy(),
-                DOWNLOADS,
-                "Browse…",
-                false,
-            ),
-            7 => {
-                lay.toggle(
-                    "Start with Windows",
-                    "Launch MobSync in the tray when you sign in.",
-                    STARTUP,
-                    settings::startup_enabled(),
-                );
-                lay.toggle(
-                    "Close to tray",
-                    "Use the tray to keep MobSync available after closing the window.",
-                    CLOSE_TRAY,
-                    self.config.close_to_tray,
-                );
-                lay.toggle(
-                    "Minimize to tray",
-                    "Hide MobSync from the taskbar when minimized.",
-                    MINIMIZE_TRAY,
-                    self.config.minimize_to_tray,
-                );
-            }
-            8 => {
-                lay.line(
-                    format!(
-                        "Desktop version {}  ·  Protocol v{}",
-                        updater::CURRENT,
-                        mobsync_protocol::VERSION
-                    ),
-                    1,
-                    t.muted,
-                    30,
-                );
-                let hints = self
-                    .discovery
-                    .as_ref()
-                    .map(|discover| {
-                        format!(
-                            "{} untrusted discovery event(s) since last review.",
-                            discover.drain_hints()
-                        )
-                    })
-                    .unwrap_or_else(|| "LAN discovery inactive.".into());
-                lay.line(hints, 1, t.muted, 35);
-                lay.line(
-                    if self.clipboard_listening {
-                        "Windows clipboard listener active."
-                    } else {
-                        "Windows clipboard listener inactive."
-                    },
-                    1,
-                    t.muted,
-                    35,
-                );
-                lay.line("No phone authenticated.", 1, t.muted, 35);
-            }
-            _ => self.updates(lay),
-        }
-    }
-
-    fn updates(&self, lay: &mut Layout) {
-        let t = lay.theme;
-        lay.line(
-            format!(
-                "Installed  {}     Latest  {}",
-                updater::CURRENT,
-                self.latest.as_deref().unwrap_or("—")
-            ),
-            1,
-            t.text,
-            29,
-        );
-        lay.line(&self.update_status, 1, t.muted, 44);
-        if let Some(progress) = self.progress {
-            lay.line(format!("Download progress  {progress}%"), 1, t.accent, 28);
-        }
-        if !self.busy {
-            lay.button(
-                lay.x,
-                lay.y,
-                144,
-                CHECK,
-                "Check for updates",
-                true,
-                false,
-                false,
-            );
-            lay.y += 50;
-        }
-        if let Some(offer) = &self.offer {
-            lay.line(format!("Release notes · {}", offer.version), 2, t.text, 30);
-            let total = offer
-                .notes
-                .lines()
-                .map(|line| 1 + line.chars().count() / (lay.w as usize / 11).max(1))
-                .sum::<usize>();
-            lay.line(&offer.notes, 1, t.muted, (23 * total as i32 + 14).max(42));
-            if !self.busy {
-                lay.button(
-                    lay.x,
-                    lay.y,
-                    123,
-                    INSTALL,
-                    "Install update",
-                    true,
-                    false,
-                    false,
-                );
-                lay.button(
-                    lay.x + 131,
-                    lay.y,
-                    110,
-                    POSTPONE,
-                    "Postpone",
-                    false,
-                    false,
-                    false,
-                );
-                lay.button(
-                    lay.x + 249,
-                    lay.y,
-                    129,
-                    SKIP,
-                    "Skip this release",
-                    false,
-                    false,
-                    false,
-                );
-                lay.y += 48;
-            }
-        }
-    }
-
-    fn px(&self, value: i32) -> i32 {
+    pub(super) fn px(&self, value: i32) -> i32 {
         value * self.dpi / 96
     }
-
-    fn pixels(&self, logical: RECT, nav: bool) -> RECT {
-        let scroll = if nav { 0 } else { self.scroll };
+    fn physical(&self, area: RECT, fixed: bool) -> RECT {
+        let a = if fixed {
+            area
+        } else {
+            shift(area, -self.scroll)
+        };
         RECT {
-            left: self.px(logical.left),
-            top: self.px(logical.top - scroll),
-            right: self.px(logical.right),
-            bottom: self.px(logical.bottom - scroll),
+            left: self.px(a.left),
+            top: self.px(a.top),
+            right: self.px(a.right),
+            bottom: self.px(a.bottom),
         }
+    }
+
+    pub(super) fn base_theme(&self) -> Theme {
+        let dark = match self.config.theme {
+            settings::ThemeMode::System => self.system_dark,
+            settings::ThemeMode::Dark => true,
+            settings::ThemeMode::Light => false,
+        };
+        palette(
+            dark,
+            if self.config.follow_accent {
+                self.system_accent
+            } else {
+                self.config.custom_accent
+            },
+            self.config.gradient,
+        )
+    }
+    pub(super) fn colors(&self) -> Theme {
+        self.old_theme.map_or(self.base_theme(), |previous| {
+            previous.blend(self.base_theme(), self.animation_value())
+        })
     }
 
     pub(super) unsafe fn rebuild(&mut self) {
         let mut client = RECT::default();
         GetClientRect(self.hwnd, &mut client);
-        if client.right == 0 || client.bottom == 0 || IsIconic(self.hwnd) != 0 {
+        if client.right <= 0 || client.bottom <= 0 || IsIconic(self.hwnd) != 0 {
             return;
         }
         let width = client.right * 96 / self.dpi;
         self.height = client.bottom * 96 / self.dpi;
-        let mut layout = self.make_layout(width, self.height);
+        let mut layout = self.layout(width, self.height);
         self.extent = layout.y;
         self.scroll = self.scroll.clamp(0, (self.extent - self.height).max(0));
-        let mut scroll: SCROLLINFO = std::mem::zeroed();
-        scroll.cbSize = std::mem::size_of::<SCROLLINFO>() as u32;
-        scroll.fMask = SIF_RANGE | SIF_PAGE | SIF_POS;
-        scroll.nMax = self.extent - 1;
-        scroll.nPage = self.height as u32;
-        scroll.nPos = self.scroll;
+        let scroll = SCROLLINFO {
+            cbSize: std::mem::size_of::<SCROLLINFO>() as u32,
+            fMask: SIF_RANGE | SIF_PAGE | SIF_POS,
+            nMin: 0,
+            nMax: self.extent - TITLE - 1,
+            nPage: (self.height - TITLE).max(0) as u32,
+            nPos: self.scroll,
+            nTrackPos: 0,
+        };
         SetScrollInfo(self.hwnd, SB_VERT, &scroll, 1);
-        let saved_focus = GetFocus();
+        let mut updated = RECT::default();
+        GetClientRect(self.hwnd, &mut updated);
+        if updated.right != client.right {
+            PostMessageW(self.hwnd, WM_SIZE, 0, 0);
+        }
+
+        let instance = GetModuleHandleW(ptr::null());
+        let focus = GetFocus();
         let focus_id = self
             .visual
             .actions
             .iter()
-            .find(|action| action.handle == saved_focus)
+            .find(|a| a.handle == focus)
             .map(|a| a.id);
-        let instance = GetModuleHandleW(ptr::null());
-        if !self.edit.is_null() {
-            DestroyWindow(self.edit);
-            self.edit = ptr::null_mut();
-        }
-        self.visual = Visual::default();
-        for (index, (size, weight)) in [(13, 400), (15, 400), (20, 600), (34, 600)]
-            .into_iter()
-            .enumerate()
-        {
-            layout.visual.fonts[index] = CreateFontW(
-                -self.px(size),
-                0,
-                0,
-                0,
-                weight,
-                0,
-                0,
-                0,
-                DEFAULT_CHARSET as u32,
-                OUT_DEFAULT_PRECIS as u32,
-                CLIP_DEFAULT_PRECIS as u32,
-                CLEARTYPE_QUALITY as u32,
-                (DEFAULT_PITCH | FF_DONTCARE) as u32,
-                wide("Segoe UI").as_ptr(),
-            );
-        }
-        for action in &mut layout.visual.actions {
-            let area = self.pixels(action.rect, action.nav);
-            if area.bottom <= 0 || area.top >= client.bottom {
-                continue;
-            }
-            action.handle = CreateWindowExW(
-                0,
-                wide("BUTTON").as_ptr(),
-                wide(&action.text).as_ptr(),
-                WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW as u32,
-                area.left,
-                area.top,
-                area.right - area.left,
-                area.bottom - area.top,
-                self.hwnd,
-                action.id as usize as HMENU,
-                instance,
-                ptr::null(),
-            );
-            if focus_id == Some(action.id) {
-                SetFocus(action.handle);
+        if self.visual.font_dpi == self.dpi {
+            std::mem::swap(&mut layout.v.fonts, &mut self.visual.fonts);
+        } else {
+            for (slot, (size, weight)) in [(13, 400), (15, 500), (19, 600), (31, 600), (19, 400)]
+                .into_iter()
+                .enumerate()
+            {
+                layout.v.fonts[slot] = CreateFontW(
+                    -self.px(size),
+                    0,
+                    0,
+                    0,
+                    weight,
+                    0,
+                    0,
+                    0,
+                    DEFAULT_CHARSET as u32,
+                    OUT_DEFAULT_PRECIS as u32,
+                    CLIP_DEFAULT_PRECIS as u32,
+                    CLEARTYPE_QUALITY as u32,
+                    0,
+                    wide(if slot == 4 {
+                        "Segoe UI Symbol"
+                    } else {
+                        "Segoe UI"
+                    })
+                    .as_ptr(),
+                );
             }
         }
-        if let Some(edit) = layout.visual.edit {
-            let area = self.pixels(edit, false);
-            if area.bottom > 0 && area.top < client.bottom {
-                self.edit = CreateWindowExW(
-                    WS_EX_CLIENTEDGE,
-                    wide("EDIT").as_ptr(),
-                    wide(self.config.excluded_apps.join(", ")).as_ptr(),
-                    WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL as u32,
+        layout.v.font_dpi = self.dpi;
+        for a in &mut layout.v.actions {
+            let area = self.physical(a.area, a.fixed);
+            let visible = (a.fixed || area.top >= self.px(TITLE)) && area.bottom <= client.bottom;
+            if let Some(old) = self
+                .visual
+                .actions
+                .iter_mut()
+                .find(|old| old.id == a.id && !old.handle.is_null())
+            {
+                a.handle = std::mem::replace(&mut old.handle, ptr::null_mut());
+                if old.label != a.label {
+                    SetWindowTextW(a.handle, wide(&a.label).as_ptr());
+                }
+            } else if visible {
+                a.handle = CreateWindowExW(
+                    0,
+                    wide("BUTTON").as_ptr(),
+                    wide(&a.label).as_ptr(),
+                    WS_CHILD | WS_TABSTOP | BS_OWNERDRAW as u32,
+                    0,
+                    0,
+                    1,
+                    1,
+                    self.hwnd,
+                    a.id as usize as HMENU,
+                    instance,
+                    ptr::null(),
+                );
+                if !a.handle.is_null() {
+                    SetWindowSubclass(a.handle, Some(action_proc), 1, 0);
+                }
+            }
+            if !a.handle.is_null() {
+                SetWindowPos(
+                    a.handle,
+                    ptr::null_mut(),
                     area.left,
                     area.top,
                     area.right - area.left,
                     area.bottom - area.top,
-                    self.hwnd,
-                    900_usize as HMENU,
-                    instance,
-                    ptr::null(),
+                    SWP_NOZORDER
+                        | SWP_NOACTIVATE
+                        | if visible {
+                            SWP_SHOWWINDOW
+                        } else {
+                            SWP_HIDEWINDOW
+                        },
                 );
-                SendMessageW(self.edit, WM_SETFONT, layout.visual.fonts[1] as usize, 0);
-                SendMessageW(self.edit, 0x00C5, 4096, 0); // EM_SETLIMITTEXT
+                if visible && focus_id == Some(a.id) {
+                    SetFocus(a.handle);
+                }
             }
         }
-        self.visual = layout.visual;
-        InvalidateRect(self.hwnd, ptr::null(), 0);
+        self.visual = layout.v;
+        self.place_slider(instance, client.bottom);
+        self.redraw();
     }
 
-    pub(super) unsafe fn paint(&self) {
-        let mut paint: PAINTSTRUCT = std::mem::zeroed();
-        let screen = BeginPaint(self.hwnd, &mut paint);
-        let mut client = RECT::default();
-        GetClientRect(self.hwnd, &mut client);
-        if client.right <= 0 || client.bottom <= 0 {
-            EndPaint(self.hwnd, &paint);
+    unsafe fn place_slider(&mut self, instance: HINSTANCE, bottom: i32) {
+        use windows_sys::Win32::UI::Controls::*;
+        let position = self.visual.slider_area.map(|r| self.physical(r, false));
+        let Some(r) = position.filter(|r| r.top >= self.px(TITLE) && r.bottom <= bottom) else {
+            if !self.slider.is_null() {
+                ShowWindow(self.slider, SW_HIDE);
+            }
+            return;
+        };
+        if self.slider.is_null() {
+            let classes = INITCOMMONCONTROLSEX {
+                dwSize: std::mem::size_of::<INITCOMMONCONTROLSEX>() as u32,
+                dwICC: ICC_BAR_CLASSES,
+            };
+            InitCommonControlsEx(&classes);
+            self.slider = CreateWindowExW(
+                0,
+                TRACKBAR_CLASSW,
+                wide("Gradient intensity").as_ptr(),
+                WS_CHILD | WS_TABSTOP | TBS_NOTICKS,
+                0,
+                0,
+                1,
+                1,
+                self.hwnd,
+                0x510 as HMENU,
+                instance,
+                ptr::null(),
+            );
+            SendMessageW(self.slider, TBM_SETRANGEMAX, 0, 30);
+            SendMessageW(self.slider, TBM_SETPAGESIZE, 0, 5);
+        }
+        SendMessageW(self.slider, TBM_SETPOS, 1, self.config.gradient as LPARAM);
+        SetWindowPos(
+            self.slider,
+            ptr::null_mut(),
+            r.left,
+            r.top,
+            r.right - r.left,
+            r.bottom - r.top,
+            SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+        );
+    }
+
+    pub(super) unsafe fn redraw(&self) {
+        if IsWindowVisible(self.hwnd) != 0 && IsIconic(self.hwnd) == 0 {
+            RedrawWindow(
+                self.hwnd,
+                ptr::null(),
+                ptr::null_mut(),
+                RDW_INVALIDATE | RDW_ALLCHILDREN,
+            );
+        }
+    }
+
+    pub(super) unsafe fn paint(&mut self) {
+        let mut ps: PAINTSTRUCT = std::mem::zeroed();
+        let screen = BeginPaint(self.hwnd, &mut ps);
+        let mut c = RECT::default();
+        GetClientRect(self.hwnd, &mut c);
+        if c.right <= 0 || c.bottom <= 0 {
+            EndPaint(self.hwnd, &ps);
             return;
         }
-        let buffer = CreateCompatibleDC(screen);
-        let bitmap = CreateCompatibleBitmap(screen, client.right, client.bottom);
-        let use_buffer = !buffer.is_null() && !bitmap.is_null();
-        let dc = if use_buffer { buffer } else { screen };
-        let previous = if use_buffer {
-            SelectObject(dc, bitmap)
-        } else {
-            ptr::null_mut()
-        };
-        let t = theme(self.config.dark);
-        fill(dc, client, t.bg);
-        fill(dc, rect(0, 0, self.px(SIDEBAR), client.bottom), t.sidebar);
-        for panel in &self.visual.panels {
-            let area = self.pixels(panel.rect, panel.nav);
-            if area.bottom >= 0 && area.top < client.bottom {
-                round(dc, area, t.panel, t.border, self.px(14));
+        let t = self.colors();
+        let dc = self.frame.canvas(screen, c.right, c.bottom);
+        self.frame.background(dc, c, t);
+        fill(
+            dc,
+            rect(0, 0, self.px(self.visual.aside), c.bottom),
+            t.sidebar,
+        );
+        if self.visual.body > self.visual.aside {
+            fill(
+                dc,
+                rect(
+                    self.px(self.visual.aside),
+                    self.px(TITLE),
+                    self.px(self.visual.body - self.visual.aside),
+                    c.bottom,
+                ),
+                mix(t.base, t.sidebar, 0.54),
+            );
+        }
+        let clip = SaveDC(dc);
+        IntersectClipRect(dc, 0, self.px(TITLE), c.right, c.bottom);
+        let motion =
+            (6.0 * (1.0 - self.animation_value())).round() as i32 * i32::from(self.page_motion);
+        for item in &self.visual.items {
+            if !matches!(item, Item::Text(_, _, _, _, true)) {
+                self.draw_item(dc, item, t, motion, c.bottom);
             }
         }
-        let icon = self.px(30);
+        RestoreDC(dc, clip);
+        fill(
+            dc,
+            rect(0, 0, c.right, self.px(TITLE)),
+            mix(t.base, t.sidebar, 0.6),
+        );
+        fill(dc, rect(0, self.px(TITLE) - 1, c.right, 1), t.stroke);
         DrawIconEx(
             dc,
-            self.px(18),
-            self.px(24),
+            self.px(17),
+            self.px(11),
             self.tray.icon,
-            icon,
-            icon,
+            self.px(24),
+            self.px(24),
             0,
             ptr::null_mut(),
             DI_NORMAL,
         );
-        let accent = if self.transition == 0 {
-            43
-        } else {
-            (self.transition as i32 * 7).min(43)
-        };
-        fill(
-            dc,
-            rect(
-                self.px(SIDEBAR + 24),
-                self.px(19 - self.scroll),
-                self.px(accent),
-                self.px(2),
-            ),
-            t.accent,
-        );
-        for label in &self.visual.labels {
-            let area = self.pixels(label.rect, label.nav);
-            if area.bottom >= 0 && area.top < client.bottom {
-                draw_text(
-                    dc,
-                    area,
-                    &label.value,
-                    self.visual.fonts[label.size],
-                    label.color,
-                    DT_LEFT | DT_WORDBREAK | DT_EDITCONTROL,
-                );
+        for item in &self.visual.items {
+            if matches!(item, Item::Text(_, _, _, _, true)) {
+                self.draw_item(dc, item, t, 0, c.bottom);
             }
         }
-        if use_buffer {
-            BitBlt(screen, 0, 0, client.right, client.bottom, dc, 0, 0, SRCCOPY);
-            SelectObject(dc, previous);
+        for action in self.visual.actions.iter().filter(|a| a.active && a.fixed) {
+            let a = self.physical(action.area, true);
+            let from = self.indicator_from(action.id, action.area.top);
+            let y = (from as f32 + (action.area.top - from) as f32 * self.animation_value()).round()
+                as i32;
+            let position = a.left - self.px(4);
+            let marker = rect(position, self.px(y + 9), self.px(3).max(1), self.px(18));
+            round(dc, marker, t.accent, t.accent, self.px(3));
         }
-        if !bitmap.is_null() {
-            DeleteObject(bitmap);
+        if dc != screen {
+            BitBlt(
+                screen,
+                ps.rcPaint.left,
+                ps.rcPaint.top,
+                ps.rcPaint.right - ps.rcPaint.left,
+                ps.rcPaint.bottom - ps.rcPaint.top,
+                dc,
+                ps.rcPaint.left,
+                ps.rcPaint.top,
+                SRCCOPY,
+            );
         }
-        if !buffer.is_null() {
-            DeleteDC(buffer);
+        EndPaint(self.hwnd, &ps);
+    }
+
+    unsafe fn draw_item(&self, dc: HDC, item: &Item, t: Theme, motion: i32, bottom: i32) {
+        let (area, fixed) = match item {
+            Item::Text(a, _, _, _, f) | Item::Surface(a, f) => (*a, *f),
+            Item::Badge(a, _)
+            | Item::Rule(a)
+            | Item::Meter(a, _, _)
+            | Item::Phone(a, _)
+            | Item::DropZone(a) => (*a, false),
+        };
+        let fading = self
+            .visual
+            .dismiss_region
+            .is_some_and(|r| !fixed && area.top >= r.top && area.top < r.bottom);
+        let fade = if fading {
+            self.dismiss_animation
+                .as_ref()
+                .map_or(0.0, |(_, tween)| tween.value())
+        } else {
+            0.0
+        };
+        let mut t = t;
+        if fading {
+            t.text = mix(t.text, t.base, fade);
+            t.muted = mix(t.muted, t.base, fade);
+            t.surface = mix(t.surface, t.base, fade);
+            t.tint = mix(t.tint, t.base, fade);
+            t.accent = mix(t.accent, t.base, fade);
         }
-        EndPaint(self.hwnd, &paint);
+        let a = self.physical(shift(area, motion - (fade * 6.0) as i32), fixed);
+        if a.bottom < self.px(TITLE) && !fixed || a.top > bottom {
+            return;
+        }
+        match item {
+            Item::Text(_, label, size, ink, _) => draw_text(
+                dc,
+                a,
+                label,
+                self.visual.fonts[*size],
+                match ink {
+                    Ink::Text => t.text,
+                    Ink::Muted => t.muted,
+                    Ink::Accent => t.accent,
+                },
+                DT_LEFT | DT_WORDBREAK | DT_EDITCONTROL | DT_END_ELLIPSIS,
+            ),
+            Item::Surface(..) => round(dc, a, t.surface, t.surface, self.px(17)),
+            Item::DropZone(_) => {
+                let intensity = if self.dragging {
+                    self.animation_value()
+                } else {
+                    0.0
+                };
+                round(
+                    dc,
+                    a,
+                    mix(t.surface, t.tint, intensity),
+                    mix(t.stroke, t.accent, intensity),
+                    self.px(17),
+                );
+            }
+
+            Item::Rule(_) => fill(dc, a, t.stroke),
+            Item::Badge(_, label) => {
+                round(dc, a, t.tint, t.tint, self.px(12));
+                draw_text(
+                    dc,
+                    a,
+                    label,
+                    self.visual.fonts[1],
+                    t.accent,
+                    DT_SINGLELINE | DT_CENTER | DT_VCENTER | DT_END_ELLIPSIS,
+                );
+            }
+            Item::Phone(_, connected_demo) => {
+                round(dc, a, t.tint, t.tint, self.px(22));
+                let device = rect(
+                    a.left + self.px(26),
+                    a.top + self.px(17),
+                    self.px(45),
+                    self.px(92),
+                );
+                round(dc, device, t.surface, t.accent, self.px(13));
+                round(
+                    dc,
+                    rect(
+                        device.left + self.px(16),
+                        device.top + self.px(5),
+                        self.px(14),
+                        self.px(3),
+                    ),
+                    t.accent,
+                    t.accent,
+                    self.px(3),
+                );
+                draw_text(
+                    dc,
+                    device,
+                    if *connected_demo { "▰" } else { "○" },
+                    self.visual.fonts[4],
+                    t.accent,
+                    DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+                );
+            }
+            Item::Meter(_, id, target) => {
+                round(dc, a, t.raised, t.raised, self.px(8));
+                let amount = self.meter_value(*id, *target);
+                if amount > 0.0 {
+                    let mut filled = a;
+                    filled.right = a.left + ((a.right - a.left) as f32 * amount) as i32;
+                    round(dc, filled, t.accent, t.accent, self.px(8));
+                }
+            }
+        }
+    }
+
+    pub(super) fn meters(&self) -> [f32; 4] {
+        let mut values = [0.0; 4];
+        for item in &self.visual.items {
+            if let Item::Meter(_, id, value) = item {
+                values[*id as usize] = self.meter_value(*id, *value);
+            }
+        }
+        values
+    }
+
+    fn meter_value(&self, id: u16, target: f32) -> f32 {
+        let prior = self.prior_meters[id as usize];
+        prior + (target - prior) * self.animation_value()
+    }
+
+    pub(super) unsafe fn draw_slider(&self, draw: &windows_sys::Win32::UI::Controls::NMCUSTOMDRAW) {
+        let t = self.colors();
+        let mut area = RECT::default();
+        GetClientRect(self.slider, &mut area);
+        fill(draw.hdc, area, t.base);
+        let padding = self.px(10);
+        let y = area.bottom / 2;
+        let width = (area.right - 2 * padding).max(1);
+        let filled = width * i32::from(self.config.gradient) / 30;
+        let track = rect(padding, y - self.px(2), width, self.px(4));
+        round(draw.hdc, track, t.raised, t.raised, self.px(4));
+        round(
+            draw.hdc,
+            rect(padding, track.top, filled, self.px(4)),
+            t.accent,
+            t.accent,
+            self.px(4),
+        );
+        let thumb = rect(
+            padding + filled - self.px(6),
+            y - self.px(6),
+            self.px(12),
+            self.px(12),
+        );
+        round(
+            draw.hdc,
+            thumb,
+            t.accent,
+            if GetFocus() == self.slider {
+                t.text
+            } else {
+                t.accent
+            },
+            self.px(12),
+        );
     }
 
     pub(super) unsafe fn draw_button(&self, draw: &DRAWITEMSTRUCT) -> bool {
-        let Some(action) = self
+        let Some(a) = self
             .visual
             .actions
             .iter()
-            .find(|action| action.handle == draw.hwndItem)
+            .find(|a| a.handle == draw.hwndItem)
         else {
             return false;
         };
-        let t = theme(self.config.dark);
-        let dc = draw.hDC;
-        let pressed = draw.itemState & ODS_SELECTED != 0;
-        let selected = action.active || pressed;
-        let background = if action.primary && !pressed {
-            rgb(35, 94, 222)
-        } else if selected {
-            t.selected
-        } else if action.nav {
-            t.sidebar
+        let t = self.colors();
+        let base = self.action_base(a, t);
+        fill(draw.hDC, draw.rcItem, base);
+        self.draw_action(
+            draw.hDC,
+            a,
+            draw.rcItem,
+            t,
+            draw.itemState & ODS_FOCUS != 0,
+            draw.itemState & ODS_SELECTED != 0,
+        );
+        true
+    }
+    fn action_base(&self, a: &Action, t: Theme) -> Color {
+        match a.style {
+            Style::Nav => t.sidebar,
+            Style::Category => mix(t.base, t.sidebar, 0.54),
+            Style::Caption => mix(t.base, t.sidebar, 0.6),
+            _ => t.base,
+        }
+    }
+    unsafe fn draw_action(
+        &self,
+        dc: HDC,
+        a: &Action,
+        area: RECT,
+        t: Theme,
+        focused: bool,
+        pressed: bool,
+    ) {
+        let hover = self.hover_value(a.id);
+        let base = self.action_base(a, t);
+        let hot = if a.id == CAP_CLOSE {
+            rgb(169, 45, 58)
         } else {
-            t.panel
+            t.raised
         };
-        let color = if action.primary && !pressed {
-            rgb(255, 255, 255)
-        } else if selected {
+        let selected = if a.active || matches!(a.style, Style::Primary) {
+            t.tint
+        } else if matches!(a.style, Style::Plain | Style::Choice) {
+            t.surface
+        } else {
+            base
+        };
+        let color = if a.active || matches!(a.style, Style::Primary) {
             t.accent
         } else {
             t.text
         };
-        let outline = if draw.itemState & ODS_FOCUS != 0 || selected {
-            t.accent
-        } else if action.nav {
-            t.sidebar
-        } else {
-            t.border
-        };
-        fill(dc, draw.rcItem, if action.nav { t.sidebar } else { t.bg });
-        round(dc, draw.rcItem, background, outline, self.px(11));
-        let mut area = draw.rcItem;
-        if action.nav {
-            area.left += self.px(15);
+        let fill_color = mix(selected, hot, if pressed { 0.9 } else { hover * 0.8 });
+        if let Style::Switch(on) = a.style {
+            let y = area.top + (area.bottom - area.top - self.px(20)) / 2;
+            let track = rect(area.left + self.px(4), y, self.px(43), self.px(20));
+            let value = self.switch_value(a.id, on);
+            let tone = mix(t.raised, t.accent, value);
+            round(
+                dc,
+                track,
+                tone,
+                if focused { t.accent } else { tone },
+                self.px(20),
+            );
+            let x = track.left + self.px(3) + (self.px(23) as f32 * value).round() as i32;
+            let knob = rect(x, y + self.px(3), self.px(14), self.px(14));
+            round(
+                dc,
+                knob,
+                mix(t.muted, t.base, value),
+                mix(t.muted, t.base, value),
+                self.px(14),
+            );
+            return;
         }
-        draw_text(
+        round(
             dc,
             area,
-            &action.text,
-            self.visual.fonts[1],
-            color,
-            DT_SINGLELINE
-                | DT_VCENTER
-                | DT_END_ELLIPSIS
-                | if action.nav { DT_LEFT } else { DT_CENTER },
+            fill_color,
+            if focused { t.accent } else { fill_color },
+            self.px(10),
         );
-        true
+        let nav = matches!(a.style, Style::Nav | Style::Category);
+        let compact = matches!(a.style, Style::Nav) && (a.area.right - a.area.left) < 70;
+        let mut text_area = area;
+        if !a.icon.is_empty() {
+            let mut icon = area;
+            if nav && !compact {
+                icon.left += self.px(9);
+                icon.right = icon.left + self.px(24);
+            }
+            draw_text(
+                dc,
+                icon,
+                if a.id == CAP_MAX && IsZoomed(self.hwnd) != 0 {
+                    "❐"
+                } else {
+                    a.icon
+                },
+                self.visual.fonts[4],
+                if a.id == CAP_CLOSE && hover > 0.5 {
+                    rgb(255, 255, 255)
+                } else {
+                    color
+                },
+                DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+            );
+            text_area.left += self.px(40);
+        } else if nav {
+            text_area.left += self.px(12);
+        }
+        if !matches!(a.style, Style::Caption) && !compact {
+            let text = if matches!(a.style, Style::Choice) {
+                format!("{}   ⌄", a.label)
+            } else {
+                a.label.clone()
+            };
+            draw_text(
+                dc,
+                text_area,
+                &text,
+                self.visual.fonts[1],
+                color,
+                DT_VCENTER
+                    | DT_SINGLELINE
+                    | DT_END_ELLIPSIS
+                    | if nav { DT_LEFT } else { DT_CENTER },
+            );
+        }
     }
 }
 
-unsafe fn fill(dc: HDC, rect: RECT, color: u32) {
-    let brush = CreateSolidBrush(color);
-    FillRect(dc, &rect, brush);
-    DeleteObject(brush);
+unsafe extern "system" fn action_proc(
+    window: HWND,
+    message: u32,
+    w: WPARAM,
+    l: LPARAM,
+    _: usize,
+    _: usize,
+) -> LRESULT {
+    if message == WM_MOUSEMOVE {
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+            TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT,
+        };
+        let mut track = TRACKMOUSEEVENT {
+            cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
+            dwFlags: TME_LEAVE,
+            hwndTrack: window,
+            dwHoverTime: 0,
+        };
+        TrackMouseEvent(&mut track);
+        PostMessageW(GetParent(window), HOVER, GetDlgCtrlID(window) as usize, 1);
+    } else if message == WM_MOUSELEAVE {
+        PostMessageW(GetParent(window), HOVER, GetDlgCtrlID(window) as usize, 0);
+    }
+    DefSubclassProc(window, message, w, l)
 }
 
-unsafe fn round(dc: HDC, rect: RECT, fill_color: u32, border: u32, radius: i32) {
-    let brush = CreateSolidBrush(fill_color);
+unsafe fn fill(dc: HDC, a: RECT, color: Color) {
+    let brush = CreateSolidBrush(color);
+    FillRect(dc, &a, brush);
+    DeleteObject(brush);
+}
+unsafe fn round(dc: HDC, a: RECT, body: Color, border: Color, radius: i32) {
+    if a.right <= a.left || a.bottom <= a.top {
+        return;
+    }
+    let brush = CreateSolidBrush(body);
     let pen = CreatePen(PS_SOLID, 1, border);
     let old_brush = SelectObject(dc, brush);
     let old_pen = SelectObject(dc, pen);
-    RoundRect(
-        dc,
-        rect.left,
-        rect.top,
-        rect.right,
-        rect.bottom,
-        radius,
-        radius,
-    );
+    RoundRect(dc, a.left, a.top, a.right, a.bottom, radius, radius);
     SelectObject(dc, old_brush);
     SelectObject(dc, old_pen);
     DeleteObject(brush);
     DeleteObject(pen);
 }
-
-unsafe fn draw_text(dc: HDC, mut rect: RECT, text: &str, font: HFONT, color: u32, flags: u32) {
+unsafe fn draw_text(dc: HDC, mut a: RECT, text: &str, font: HFONT, color: Color, flags: u32) {
     let old = SelectObject(dc, font);
     SetBkMode(dc, TRANSPARENT as i32);
     SetTextColor(dc, color);
-    let mut text = wide(text);
-    DrawTextW(dc, text.as_mut_ptr(), -1, &mut rect, flags | DT_NOPREFIX);
+    let text = wide(text);
+    DrawTextW(dc, text.as_ptr(), -1, &mut a, flags | DT_NOPREFIX);
     if !old.is_null() {
         SelectObject(dc, old);
     }

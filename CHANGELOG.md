@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.1
+
+- Integrated window chrome, responsive sidebar, grouped notifications, and a unified transfer view.
+- System-aware colors, custom accent, adjustable background gradient, and optional interaction animations.
+- Seven settings categories with automatic preference saves and a diagnostics section for demo data.
+- Preserved existing preference values and the signed-update manifest format.
+
 ## 0.1.0
 
 - Native Windows desktop foundation with overview, files, notifications and categorized settings.
