@@ -380,8 +380,9 @@ dependencies = [
 
 [[package]]
 name = "mobsync"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
+ "cc",
  "ed25519-dalek",
  "getrandom 0.2.17",
  "hex",
@@ -399,7 +400,7 @@ dependencies = [
 
 [[package]]
 name = "mobsync-protocol"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "serde",
  "serde_json",

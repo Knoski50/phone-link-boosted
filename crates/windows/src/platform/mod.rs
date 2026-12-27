@@ -86,13 +86,22 @@ pub fn run() {
         let start_minimized = config.start_minimized;
 
         let instance = GetModuleHandleW(ptr::null());
-        let icon = LoadIconW(instance, 1_usize as *const u16);
+        let resource = 1_usize as *const u16;
+        let icon = LoadImageW(instance, resource, IMAGE_ICON, 256, 256, LR_SHARED) as HICON;
+        let small_icon = LoadImageW(
+            instance,
+            resource,
+            IMAGE_ICON,
+            GetSystemMetrics(SM_CXSMICON),
+            GetSystemMetrics(SM_CYSMICON),
+            LR_SHARED,
+        ) as HICON;
         let mut class: WNDCLASSEXW = std::mem::zeroed();
         class.cbSize = std::mem::size_of::<WNDCLASSEXW>() as u32;
         class.lpfnWndProc = Some(window_proc);
         class.hInstance = instance;
         class.hIcon = icon;
-        class.hIconSm = icon;
+        class.hIconSm = small_icon;
         class.hCursor = LoadCursorW(ptr::null_mut(), IDC_ARROW);
         let class_name = wide(CLASS);
         class.lpszClassName = class_name.as_ptr();
@@ -120,7 +129,9 @@ pub fn run() {
             alert("MobSync could not open its window.");
             return;
         }
-        let state = Box::new(RefCell::new(ui::App::new(window, icon, root, config)));
+        let state = Box::new(RefCell::new(ui::App::new(
+            window, icon, small_icon, root, config,
+        )));
         SetWindowLongPtrW(
             window,
             GWLP_USERDATA,
@@ -246,6 +257,7 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
 struct Tray {
     window: HWND,
     icon: HICON,
+    small_icon: HICON,
     managed: bool,
 }
 
@@ -262,7 +274,11 @@ impl Tray {
         let mut data = self.data();
         data.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
         data.uCallbackMessage = TRAY;
-        data.hIcon = self.icon;
+        data.hIcon = if self.small_icon.is_null() {
+            self.icon
+        } else {
+            self.small_icon
+        };
         let tooltip = wide("MobSync · No phone connected");
         data.szTip[..tooltip.len()].copy_from_slice(&tooltip);
         self.managed = Shell_NotifyIconW(NIM_ADD, &data) != 0;

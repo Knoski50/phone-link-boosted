@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.3
+
+- Installed the official transparent MobSync artwork throughout Windows and introduced a layered foreground launch animation using that artwork.
+- Separated incoming and outgoing page surfaces and repainted owner-drawn controls from the theme, preventing them from sampling previous page pixels.
+- Added directional page motion, animated navigation feedback, notification repositioning, and the Windows accessibility animation preference.
+- Preloaded retained page layouts. Added an optional hardware Direct2D presentation setting with a software default and a restart notice.
+
 ## 0.1.2
 
 - Retained page layouts, scroll positions, and native controls. Hover and press animation now invalidate only their own controls.

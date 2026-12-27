@@ -1,4 +1,4 @@
-# MobSync 0.1.2
+# MobSync 0.1.3
 
 **Two devices. One connection.**
 
@@ -25,7 +25,7 @@ cargo test --workspace --locked
 cargo build --release --locked
 .\target\release\mobsync.exe
 New-Item -ItemType Directory -Force artifacts
-& "${env:ProgramFiles(x86)}\NSIS\makensis.exe" "/DVERSION=0.1.2" "/DAPP_EXE=$pwd\target\release\mobsync.exe" "/DOUTPUT=$pwd\artifacts\MobSync-0.1.2-windows-x64-setup.exe" packaging/installer.nsi
+& "${env:ProgramFiles(x86)}\NSIS\makensis.exe" "/DVERSION=0.1.3" "/DAPP_EXE=$pwd\target\release\mobsync.exe" "/DOUTPUT=$pwd\artifacts\MobSync-0.1.3-windows-x64-setup.exe" packaging/installer.nsi
 ```
 
 GNU cross-builds require an x64 MinGW toolchain with `windres` and a Rust `x86_64-pc-windows-gnu` standard library. The workflow in [.github/workflows/windows.yml](.github/workflows/windows.yml) checks and packages the Windows release.

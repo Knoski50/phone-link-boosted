@@ -172,6 +172,7 @@ enum Item {
     Meter(RECT, u16, f32),
     Phone(RECT, bool),
     DropZone(RECT),
+    Brand(RECT),
 }
 
 #[derive(Default)]
@@ -192,7 +193,6 @@ pub(super) struct Retained {
     fonts: [HFONT; 5],
     font_dpi: i32,
     tooltip: HWND,
-    backdrop_ready: bool,
 }
 struct NativeButton {
     hwnd: HWND,
@@ -223,6 +223,7 @@ pub(super) struct FrameStore {
     dc: HDC,
     image: HBITMAP,
     previous: HGDIOBJ,
+    pixels: *mut u8,
     size: (i32, i32),
     gradient: [u32; 128],
     gradient_key: Option<(Color, Color)>,
@@ -234,6 +235,7 @@ impl Default for FrameStore {
             dc: ptr::null_mut(),
             image: ptr::null_mut(),
             previous: ptr::null_mut(),
+            pixels: ptr::null_mut(),
             size: (0, 0),
             gradient: [0; 128],
             gradient_key: None,
@@ -248,7 +250,20 @@ impl FrameStore {
             let h = (((h + 63) / 64) * 64).max(self.size.1);
             self.release();
             self.dc = CreateCompatibleDC(screen);
-            self.image = CreateCompatibleBitmap(screen, w, h);
+            let mut info: BITMAPINFO = std::mem::zeroed();
+            info.bmiHeader.biSize = std::mem::size_of::<BITMAPINFOHEADER>() as u32;
+            info.bmiHeader.biWidth = w;
+            info.bmiHeader.biHeight = -h;
+            info.bmiHeader.biPlanes = 1;
+            info.bmiHeader.biBitCount = 32;
+            self.image = CreateDIBSection(
+                screen,
+                &info,
+                DIB_RGB_COLORS,
+                (&mut self.pixels as *mut *mut u8).cast(),
+                ptr::null_mut(),
+                0,
+            );
             if !self.dc.is_null() && !self.image.is_null() {
                 self.previous = SelectObject(self.dc, self.image);
                 self.size = (w, h);
@@ -277,6 +292,7 @@ impl FrameStore {
         self.image = ptr::null_mut();
         self.previous = ptr::null_mut();
         self.size = (0, 0);
+        self.pixels = ptr::null_mut();
     }
 
     unsafe fn background(&mut self, dc: HDC, area: RECT, theme: Theme) {
@@ -475,16 +491,34 @@ impl Layout {
 
 mod pages;
 mod splash;
+pub(super) use splash::Artwork as SplashArtwork;
 
 impl App {
     pub(super) fn px(&self, value: i32) -> i32 {
         value * self.dpi / 96
     }
+    fn collapse_offset(&self, top: i32) -> i32 {
+        let Some((_, tween)) = &self.dismiss_animation else {
+            return 0;
+        };
+        let Some(row) = self
+            .layout
+            .as_ref()
+            .and_then(|layout| layout.v.dismiss_region)
+        else {
+            return 0;
+        };
+        if top < row.bottom {
+            return 0;
+        }
+        -(((row.bottom - row.top + 9) as f32) * tween.value()).round() as i32
+    }
+
     fn physical(&self, area: RECT, fixed: bool) -> RECT {
         let a = if fixed {
             area
         } else {
-            shift(area, -self.scroll)
+            shift(area, -self.scroll + self.collapse_offset(area.top))
         };
         RECT {
             left: self.px(a.left),
@@ -518,6 +552,46 @@ impl App {
         self.old_theme.map_or(self.base_theme(), |previous| {
             previous.blend(self.base_theme(), self.animation_value())
         })
+    }
+
+    fn indicator_position(&self, id: u16, target: i32) -> i32 {
+        let category = (CATEGORY..CATEGORY + 7).contains(&id);
+        let origin = self
+            .indicator_origin
+            .filter(|(kind, _)| *kind == category)
+            .map_or_else(|| self.indicator_from(id, target), |(_, y)| y);
+        (origin as f32 + (target - origin) as f32 * self.animation_value()).round() as i32
+    }
+
+    pub(super) fn current_indicator(&self, id: u16) -> Option<i32> {
+        let action = self
+            .layout
+            .as_ref()?
+            .v
+            .actions
+            .iter()
+            .find(|action| action.id == id && action.active)?;
+        Some(self.indicator_position(id, action.area.top))
+    }
+
+    pub(super) fn warm_layouts(&mut self) {
+        let Some(active) = self.layout.clone() else {
+            return;
+        };
+        let current = (self.page, self.category);
+        let routes = [(OVERVIEW, 0), (FILES, 0), (NOTIFICATIONS, 0)]
+            .into_iter()
+            .chain((0..CATEGORIES.len()).map(|category| (SETTINGS, category)));
+        for route in routes {
+            if self.retained.layouts.contains_key(&route) {
+                continue;
+            }
+            (self.page, self.category) = route;
+            let stamp = self.layout_stamp(active.width, self.height);
+            let layout = Rc::new(self.layout(active.width, self.height));
+            self.retained.layouts.insert(route, (stamp, layout));
+        }
+        (self.page, self.category) = current;
     }
 
     fn layout_stamp(&self, width: i32, height: i32) -> u64 {
@@ -556,6 +630,7 @@ impl App {
                     c.custom_accent,
                     c.gradient,
                     c.animations,
+                    c.hardware_acceleration,
                 )
                     .hash(&mut h);
                 std::mem::discriminant(&c.theme).hash(&mut h);
@@ -699,7 +774,6 @@ impl App {
         let mut client = RECT::default();
         GetClientRect(self.hwnd, &mut client);
         let instance = GetModuleHandleW(ptr::null());
-        self.retained.backdrop_ready = false;
         self.ensure_tooltip(instance);
         let tooltip = self.retained.tooltip;
         let owner = self.hwnd;
@@ -962,22 +1036,10 @@ impl App {
             );
         }
         let clip = SaveDC(dc);
-        IntersectClipRect(dc, 0, self.px(TITLE), c.right, c.bottom);
-        let progress = self.animation_value();
-        if let Some((outgoing, scroll)) = &self.outgoing {
-            let faded = t.blend(palette_fade(t), (progress * 1.2).min(1.0));
-            for item in &outgoing.v.items {
-                if !matches!(item, Item::Text(_, _, _, _, true)) {
-                    self.draw_item(
-                        dc,
-                        item,
-                        faded,
-                        self.scroll - scroll - (progress * 12.0) as i32,
-                        c.bottom,
-                    );
-                }
-            }
+        if clip != 0 {
+            IntersectClipRect(dc, 0, self.px(TITLE), c.right, c.bottom);
         }
+        let progress = self.animation_value();
         let mut group = 0;
         for item in &visual.items {
             if matches!(item, Item::Text(_, _, _, _, true)) {
@@ -986,17 +1048,61 @@ impl App {
             if matches!(item, Item::Surface(..) | Item::DropZone(_)) {
                 group = (group + 1).min(4);
             }
-            let delay = group as f32 * 0.035;
+            let delay = group as f32 * 0.045;
             let enter = ((progress - delay) / (1.0 - delay)).clamp(0.0, 1.0);
-            let motion = ((1.0 - enter) * 17.0) as i32 * i32::from(self.page_motion);
-            let colors = if self.page_motion {
-                t.blend(palette_fade(t), (1.0 - enter) * 0.75)
-            } else {
-                t
-            };
-            self.draw_item(dc, item, colors, motion, c.bottom);
+            let motion =
+                ((1.0 - enter) * 20.0) as i32 * self.direction * i32::from(self.page_motion);
+            self.draw_item(dc, item, t, motion, c.bottom);
         }
-        RestoreDC(dc, clip);
+        if let Some((outgoing, scroll)) = self.outgoing.clone().filter(|_| progress < 1.0) {
+            let old_dc = self.outgoing_frame.canvas(screen, c.right, c.bottom);
+            if old_dc != screen {
+                self.outgoing_frame.background(old_dc, c, t);
+                let saved = SaveDC(old_dc);
+                let left = self.px(outgoing.v.body.min(visual.body));
+                let top = self.px(TITLE);
+                if saved != 0 {
+                    IntersectClipRect(old_dc, left, top, c.right, c.bottom);
+                    for item in &outgoing.v.items {
+                        if !matches!(item, Item::Text(_, _, _, _, true)) {
+                            self.draw_item(
+                                old_dc,
+                                item,
+                                t,
+                                self.scroll - scroll - (progress * 15.0) as i32 * self.direction,
+                                c.bottom,
+                            );
+                        }
+                    }
+                    RestoreDC(old_dc, saved);
+                    let width = c.right - left;
+                    let height = c.bottom - top;
+                    if width > 0 && height > 0 {
+                        AlphaBlend(
+                            dc,
+                            left,
+                            top,
+                            width,
+                            height,
+                            old_dc,
+                            left,
+                            top,
+                            width,
+                            height,
+                            BLENDFUNCTION {
+                                BlendOp: 0,
+                                BlendFlags: 0,
+                                SourceConstantAlpha: ((1.0 - progress) * 255.0) as u8,
+                                AlphaFormat: 0,
+                            },
+                        );
+                    }
+                }
+            }
+        }
+        if clip != 0 {
+            RestoreDC(dc, clip);
+        }
         DrawIconEx(
             dc,
             self.px(17),
@@ -1015,9 +1121,7 @@ impl App {
         }
         for action in visual.actions.iter().filter(|a| a.active && a.fixed) {
             let a = self.physical(action.area, true);
-            let from = self.indicator_from(action.id, action.area.top);
-            let y = (from as f32 + (action.area.top - from) as f32 * self.animation_value()).round()
-                as i32;
+            let y = self.indicator_position(action.id, action.area.top);
             let position = a.left - self.px(4);
             let marker = rect(position, self.px(y + 9), self.px(3).max(1), self.px(18));
             round(dc, marker, t.accent, t.accent, self.px(3));
@@ -1025,15 +1129,22 @@ impl App {
         self.paint_scrollbar(dc, t);
         if let Some(ms) = self.splash.as_ref().map(Tween::elapsed) {
             let scale = self.dpi as f32 / 96.0;
+            if self.splash_artwork.is_none() {
+                self.splash_artwork = SplashArtwork::new(screen);
+            }
             if ms < 1750.0 {
                 self.frame.background(dc, c, t);
-                splash::draw(dc, c, t, scale, ms, self.retained.fonts[3]);
+                if let Some(art) = self.splash_artwork.as_mut() {
+                    art.draw(dc, c, t, scale, ms, self.retained.fonts[3]);
+                }
             } else {
                 let buffer = self.splash_buffer.get_or_insert_with(FrameStore::default);
                 let layer = buffer.canvas(screen, c.right, c.bottom);
                 if layer != screen {
                     buffer.background(layer, c, t);
-                    splash::draw(layer, c, t, scale, ms, self.retained.fonts[3]);
+                    if let Some(art) = self.splash_artwork.as_mut() {
+                        art.draw(layer, c, t, scale, ms, self.retained.fonts[3]);
+                    }
                     AlphaBlend(
                         dc,
                         0,
@@ -1057,7 +1168,11 @@ impl App {
                 }
             }
         }
-        if dc != screen {
+        if dc != screen
+            && !self
+                .presenter
+                .draw(screen, &ps.rcPaint, self.frame.pixels, self.frame.size)
+        {
             BitBlt(
                 screen,
                 ps.rcPaint.left,
@@ -1070,12 +1185,6 @@ impl App {
                 SRCCOPY,
             );
         }
-        if !self.retained.backdrop_ready {
-            self.retained.backdrop_ready = dc != screen;
-            if self.retained.backdrop_ready {
-                self.invalidate_controls();
-            }
-        }
         EndPaint(self.hwnd, &ps);
     }
 
@@ -1086,7 +1195,8 @@ impl App {
             | Item::Rule(a)
             | Item::Meter(a, _, _)
             | Item::Phone(a, _)
-            | Item::DropZone(a) => (*a, false),
+            | Item::DropZone(a)
+            | Item::Brand(a) => (*a, false),
         };
         let fading = self
             .layout
@@ -1134,6 +1244,19 @@ impl App {
                     self.px(23),
                 );
                 rounded_gradient(dc, a, mix(t.surface, t.tint, 0.22), t.surface, self.px(23));
+            }
+            Item::Brand(_) => {
+                DrawIconEx(
+                    dc,
+                    a.left,
+                    a.top,
+                    self.tray.icon,
+                    a.right - a.left,
+                    a.bottom - a.top,
+                    0,
+                    ptr::null_mut(),
+                    DI_NORMAL,
+                );
             }
             Item::DropZone(_) => {
                 let intensity = if self.dragging {
@@ -1278,25 +1401,14 @@ impl App {
         let t = self.colors();
         let base = self.action_base(a, t);
         let control = self.retained.controls.get(&a.id);
-        if let Some(control) = control.filter(|control| {
-            self.retained.backdrop_ready
-                && !self.frame.dc.is_null()
-                && control.area.right <= self.frame.size.0
-                && control.area.bottom <= self.frame.size.1
-        }) {
-            BitBlt(
-                draw.hDC,
-                0,
-                0,
-                draw.rcItem.right,
-                draw.rcItem.bottom,
-                self.frame.dc,
-                control.area.left,
-                control.area.top,
-                SRCCOPY,
-            );
-        } else {
+        let height = self.px(self.height).max(1) as f32;
+        let (top, bottom) = control.map_or((0, 0), |c| (c.area.top, c.area.bottom));
+        if matches!(a.style, Style::Nav | Style::Category) {
             fill(draw.hDC, draw.rcItem, base);
+        } else {
+            let start = mix(t.wash, t.base, (top as f32 / height).clamp(0.0, 1.0));
+            let end = mix(t.wash, t.base, (bottom as f32 / height).clamp(0.0, 1.0));
+            rounded_gradient(draw.hDC, draw.rcItem, start, end, 0);
         }
         self.draw_action(
             draw.hDC,
@@ -1335,8 +1447,13 @@ impl App {
         };
         let primary = matches!(a.style, Style::Primary | Style::Tile(true));
         let tile = matches!(a.style, Style::Tile(_));
+        let selection = if a.active && matches!(a.style, Style::Nav | Style::Category) {
+            self.animation_value()
+        } else {
+            1.0
+        };
         let selected = if a.active || primary {
-            t.tint
+            mix(base, t.tint, selection)
         } else if matches!(a.style, Style::Plain | Style::Choice | Style::Tile(false)) {
             t.surface
         } else {
@@ -1440,7 +1557,7 @@ impl App {
         if let Style::Switch(on) = a.style {
             let y = area.top + (area.bottom - area.top - self.px(20)) / 2;
             let track = rect(area.left + self.px(4), y, self.px(43), self.px(20));
-            let value = self.switch_value(a.id, on);
+            let value = self.switch_value(a.id, on).clamp(0.0, 1.0);
             let tone = mix(t.raised, t.accent, value);
             round(
                 dc,
@@ -1472,6 +1589,13 @@ impl App {
         let mut text_area = area;
         if !a.icon.is_empty() {
             let mut icon = area;
+            if a.active && self.page_motion {
+                let p = self.animation_value();
+                icon = shift(
+                    icon,
+                    -self.px((p * std::f32::consts::PI).sin().mul_add(3.0, 0.0).round() as i32),
+                );
+            }
             if nav && !compact {
                 icon.left += self.px(9);
                 icon.right = icon.left + self.px(24);
@@ -1599,21 +1723,6 @@ unsafe fn round(dc: HDC, a: RECT, body: Color, border: Color, radius: i32) {
     DeleteObject(brush);
     DeleteObject(pen);
 }
-fn palette_fade(t: Theme) -> Theme {
-    Theme {
-        wash: t.base,
-        sidebar: t.base,
-        surface: t.base,
-        raised: t.base,
-        stroke: t.base,
-        text: t.base,
-        muted: t.base,
-        accent: t.base,
-        tint: t.base,
-        ..t
-    }
-}
-
 fn inset(mut area: RECT, pixels: i32) -> RECT {
     area.left += pixels;
     area.top += pixels;
@@ -1664,7 +1773,11 @@ unsafe fn rounded_gradient(dc: HDC, area: RECT, top: Color, bottom: Color, radiu
     if area.right <= area.left || area.bottom <= area.top {
         return;
     }
-    let region = CreateRoundRectRgn(area.left, area.top, area.right, area.bottom, radius, radius);
+    let region = if radius > 0 {
+        CreateRoundRectRgn(area.left, area.top, area.right, area.bottom, radius, radius)
+    } else {
+        CreateRectRgn(area.left, area.top, area.right, area.bottom)
+    };
     if region.is_null() {
         fill(dc, area, bottom);
         return;
@@ -1708,9 +1821,11 @@ unsafe fn draw_text(dc: HDC, a: RECT, text: &str, font: HFONT, color: Color, fla
 }
 unsafe fn draw_wide(dc: HDC, mut a: RECT, text: &[u16], font: HFONT, color: Color, flags: u32) {
     let old = SelectObject(dc, font);
-    SetBkMode(dc, TRANSPARENT as i32);
-    SetTextColor(dc, color);
+    let mode = SetBkMode(dc, TRANSPARENT as i32);
+    let previous_color = SetTextColor(dc, color);
     DrawTextW(dc, text.as_ptr(), -1, &mut a, flags | DT_NOPREFIX);
+    SetBkMode(dc, mode);
+    SetTextColor(dc, previous_color);
     if !old.is_null() {
         SelectObject(dc, old);
     }

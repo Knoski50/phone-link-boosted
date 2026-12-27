@@ -563,6 +563,18 @@ impl App {
                     ANIMATIONS,
                     self.config.animations,
                 );
+                l.toggle(
+                    "Hardware acceleration",
+                    if self.config.hardware_acceleration != self.hardware_at_launch {
+                        "Restart MobSync to apply the change."
+                    } else if self.config.hardware_acceleration {
+                        "Uses Direct2D presentation when supported. Restart to change modes."
+                    } else {
+                        "Software rendering. Restart to change modes."
+                    },
+                    HARDWARE_ACCELERATION,
+                    self.config.hardware_acceleration,
+                );
             }
             2 => {
                 l.section(if self.config.mock {
@@ -708,7 +720,15 @@ impl App {
     }
 
     fn updates(&self, l: &mut Layout) {
-        l.line(format!("MobSync {}", updater::CURRENT), 2, Ink::Text, 29);
+        l.v.items.push(Item::Brand(rect(l.x, l.y, 54, 54)));
+        l.text(
+            rect(l.x + 66, l.y + 13, l.w - 66, 30),
+            format!("MobSync {}", updater::CURRENT),
+            2,
+            Ink::Text,
+            false,
+        );
+        l.y += 60;
         l.line(
             format!("Latest version: {}", self.latest.as_deref().unwrap_or("—")),
             1,

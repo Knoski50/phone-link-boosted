@@ -1,4 +1,5 @@
 mod drop_target;
+mod presenter;
 mod view;
 use super::*;
 use mobsync_protocol::NotificationMode;
@@ -28,6 +29,8 @@ const START_MIN: u16 = 313;
 const FOLLOW_ACCENT: u16 = 314;
 const CUSTOM_ACCENT: u16 = 315;
 const ANIMATIONS: u16 = 316;
+const HARDWARE_ACCELERATION: u16 = 363;
+const WARM_LAYOUTS: u32 = WM_APP + 20;
 const THEME_FIRST: u16 = 317;
 const MODE_MENU: u16 = 324;
 const APP_PREF: u16 = 325;
@@ -119,6 +122,13 @@ pub struct App {
     retained: view::Retained,
     splash: Option<view::Tween>,
     splash_buffer: Option<view::FrameStore>,
+    splash_artwork: Option<view::SplashArtwork>,
+    outgoing_frame: view::FrameStore,
+    hardware_at_launch: bool,
+    system_motion: bool,
+    presenter: presenter::Presenter,
+    direction: i32,
+    indicator_origin: Option<(bool, i32)>,
     scroll_motion: Option<(i32, i32, view::Tween)>,
     scroll_drag: Option<i32>,
     outgoing: Option<(std::rc::Rc<view::Layout>, i32)>,
@@ -165,7 +175,14 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(hwnd: HWND, icon: HICON, root: PathBuf, config: settings::Settings) -> Self {
+    pub fn new(
+        hwnd: HWND,
+        icon: HICON,
+        small_icon: HICON,
+        root: PathBuf,
+        config: settings::Settings,
+    ) -> Self {
+        let hardware_at_launch = config.hardware_acceleration;
         let (tx, rx) = mpsc::sync_channel(1);
         let (local_tx, local_rx) = mpsc::channel();
         Self {
@@ -173,6 +190,7 @@ impl App {
             tray: Tray {
                 window: hwnd,
                 icon,
+                small_icon,
                 managed: false,
             },
             root,
@@ -193,6 +211,13 @@ impl App {
             retained: view::Retained::default(),
             splash: None,
             splash_buffer: None,
+            splash_artwork: None,
+            outgoing_frame: view::FrameStore::default(),
+            hardware_at_launch,
+            system_motion: Self::system_motion(),
+            presenter: presenter::Presenter::new(hardware_at_launch),
+            direction: 1,
+            indicator_origin: None,
             scroll_motion: None,
             scroll_drag: None,
             outgoing: None,
@@ -242,7 +267,7 @@ impl App {
     pub unsafe fn initialize(&mut self, foreground: bool) -> bool {
         let root = self.root.clone();
         self.local(move || LocalWork::Identity(identity::load_or_create(&root).ok()));
-        if foreground && self.config.animations {
+        if foreground && self.motion_enabled() {
             self.splash = Some(view::Tween::new(2000));
             SetTimer(self.hwnd, 3, 16, None);
         }
@@ -256,6 +281,7 @@ impl App {
         SetTimer(self.hwnd, 1, 5_000, None);
         SetTimer(self.hwnd, 2, 24 * 60 * 60 * 1_000, None);
         self.rebuild();
+        PostMessageW(self.hwnd, WARM_LAYOUTS, 0, 0);
         tray
     }
 
@@ -304,6 +330,23 @@ impl App {
             .submit(self.root.clone(), self.hwnd as usize, self.config.clone());
     }
 
+    fn system_motion() -> bool {
+        let mut allowed = 1_i32;
+        unsafe {
+            SystemParametersInfoW(
+                SPI_GETCLIENTAREAANIMATION,
+                0,
+                (&mut allowed as *mut i32).cast(),
+                0,
+            );
+        }
+        allowed != 0
+    }
+
+    fn motion_enabled(&self) -> bool {
+        self.config.animations && self.system_motion
+    }
+
     fn animation_value(&self) -> f32 {
         self.transition.as_ref().map_or(1.0, view::Tween::value)
     }
@@ -316,7 +359,7 @@ impl App {
     }
 
     fn press_value(&self, id: u16, native: bool) -> f32 {
-        if !self.config.animations {
+        if !self.motion_enabled() {
             return f32::from(native);
         }
         self.press_tracks.iter().find(|track| track.0 == id).map_or(
@@ -355,7 +398,7 @@ impl App {
     unsafe fn animate(&mut self, page_motion: bool) {
         self.prior_meters = self.meters();
         self.page_motion = page_motion;
-        if self.config.animations && IsWindowVisible(self.hwnd) != 0 && IsIconic(self.hwnd) == 0 {
+        if self.motion_enabled() && IsWindowVisible(self.hwnd) != 0 && IsIconic(self.hwnd) == 0 {
             self.transition = Some(view::Tween::new(190));
             SetTimer(self.hwnd, 3, 16, None);
         } else {
@@ -396,7 +439,7 @@ impl App {
             self.scroll_motion = None;
             return;
         }
-        if self.config.animations && IsWindowVisible(self.hwnd) != 0 && IsIconic(self.hwnd) == 0 {
+        if self.motion_enabled() && IsWindowVisible(self.hwnd) != 0 && IsIconic(self.hwnd) == 0 {
             self.scroll_motion = Some((self.scroll, target, view::Tween::new(175)));
             SetTimer(self.hwnd, 3, 16, None);
         } else {
@@ -416,6 +459,15 @@ impl App {
     unsafe fn go(&mut self, page: u16, category: usize) {
         if self.page != page || self.category != category {
             self.retain_page_scroll();
+            let current = (self.page, self.category);
+            self.direction = if (page, category) > current { 1 } else { -1 };
+            let category_motion = self.page == SETTINGS && page == SETTINGS;
+            let active = if category_motion {
+                CATEGORY + self.category as u16
+            } else {
+                self.page
+            };
+            self.indicator_origin = self.current_indicator(active).map(|y| (category_motion, y));
             let outgoing = self.layout.clone().map(|layout| (layout, self.scroll));
             self.scroll_motion = None;
             self.prior_page = self.page;
@@ -755,6 +807,11 @@ impl App {
                     self.set(|config| config.custom_accent = dialog.rgbResult);
                 }
             }
+            HARDWARE_ACCELERATION => {
+                self.switching = Some((id, f32::from(self.config.hardware_acceleration)));
+                self.set(|config| config.hardware_acceleration = !config.hardware_acceleration);
+                self.animate(false);
+            }
             ANIMATIONS => {
                 self.set(|config| config.animations = !config.animations);
                 self.animate(false);
@@ -815,7 +872,7 @@ impl App {
             DISMISS..=333 => {
                 let index = (id - DISMISS) as usize;
                 self.dismissed[index] = true;
-                if self.config.animations {
+                if self.motion_enabled() {
                     self.dismiss_animation = Some((index, view::Tween::new(170)));
                     SetTimer(self.hwnd, 3, 16, None);
                 }
@@ -956,8 +1013,10 @@ impl App {
                     self.transition = None;
                     self.splash = None;
                     self.splash_buffer = None;
+                    self.splash_artwork = None;
                     self.scroll_motion = None;
                     self.outgoing = None;
+                    self.indicator_origin = None;
                     self.pressed = None;
                     self.press_tracks.clear();
                     self.hover_tracks.clear();
@@ -976,8 +1035,10 @@ impl App {
                     self.transition = None;
                     self.splash = None;
                     self.splash_buffer = None;
+                    self.splash_artwork = None;
                     self.scroll_motion = None;
                     self.outgoing = None;
+                    self.indicator_origin = None;
                     self.pressed = None;
                     self.press_tracks.clear();
                     self.hover_tracks.clear();
@@ -997,7 +1058,10 @@ impl App {
                 frame::appearance(self.hwnd, self.is_dark(), w & 0xffff != 0);
                 return None;
             }
-            WM_DWMCOMPOSITIONCHANGED => frame::apply(self.hwnd, self.is_dark()),
+            WM_DWMCOMPOSITIONCHANGED => {
+                frame::apply(self.hwnd, self.is_dark());
+                self.presenter.retry(self.hardware_at_launch);
+            }
             WM_DPICHANGED => {
                 self.dpi = (w & 0xffff) as i32;
                 let suggested = &*(l as *const RECT);
@@ -1014,6 +1078,7 @@ impl App {
             }
             WM_ERASEBKGND => return Some(1),
             WM_PAINT => self.paint(),
+            WARM_LAYOUTS => self.warm_layouts(),
             WM_NOTIFY if l != 0 && !self.slider.is_null() => {
                 use windows_sys::Win32::UI::Controls::*;
                 let head = &*(l as *const NMHDR);
@@ -1030,6 +1095,7 @@ impl App {
             WM_LBUTTONDOWN => {
                 if self.splash.take().is_some() {
                     self.splash_buffer = None;
+                    self.splash_artwork = None;
                     self.position_controls();
                     self.redraw();
                     self.invalidate_controls();
@@ -1146,6 +1212,18 @@ impl App {
                     || self.splash.is_some()
                     || self.scroll_motion.is_some();
                 let theme_changed = self.old_theme.is_some();
+                if self.page_motion {
+                    self.invalidate_control(self.page);
+                    self.invalidate_control(self.prior_page);
+                    if self.page == SETTINGS {
+                        self.invalidate_control(CATEGORY + self.category as u16);
+                        self.invalidate_control(CATEGORY + self.prior_category as u16);
+                    }
+                }
+                if self.dismiss_animation.is_some() && visible {
+                    self.position_controls();
+                    self.invalidate_controls();
+                }
                 if let Some((id, _)) = self.switching {
                     self.invalidate_control(id);
                 }
@@ -1172,6 +1250,7 @@ impl App {
                     self.transition = None;
                     self.page_motion = false;
                     self.outgoing = None;
+                    self.indicator_origin = None;
                     self.prior_page = self.page;
                     self.prior_category = self.category;
                     self.old_theme = None;
@@ -1192,6 +1271,7 @@ impl App {
                 {
                     self.splash = None;
                     self.splash_buffer = None;
+                    self.splash_artwork = None;
                     self.position_controls();
                     self.invalidate_controls();
                 }
@@ -1218,7 +1298,7 @@ impl App {
                     let from = self.press_value(id, false);
                     self.pressed = if down { Some(id) } else { None };
                     self.press_tracks.retain(|track| track.0 != id);
-                    if self.config.animations
+                    if self.motion_enabled()
                         && IsWindowVisible(self.hwnd) != 0
                         && IsIconic(self.hwnd) == 0
                     {
@@ -1249,7 +1329,7 @@ impl App {
                         self.pointer = None;
                     }
                     self.hover_tracks.retain(|track| track.0 != id);
-                    if self.config.animations
+                    if self.motion_enabled()
                         && IsWindowVisible(self.hwnd) != 0
                         && IsIconic(self.hwnd) == 0
                     {
@@ -1295,6 +1375,7 @@ impl App {
                 }
             }
             WM_SETTINGCHANGE | WM_THEMECHANGED => {
+                self.system_motion = Self::system_motion();
                 if !self.theme_pending {
                     self.theme_pending = true;
                     self.local(|| LocalWork::Theme(settings::system_dark()));
