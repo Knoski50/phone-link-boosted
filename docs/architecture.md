@@ -2,15 +2,7 @@
 
 ## Desktop UI
 
-Native Win32 GDI draws into a reusable back buffer and presents through the standard Windows window. Windows DWM continues to composite the desktop. GDI rasterizes the shared UI in both modes. Software mode presents the DIB using GDI. Optional Hardware acceleration uses a cached Direct2D hardware target for presentation and falls back to the GDI path if initialization or presentation fails. The stored mode is read at launch. The code path behind the navigation delay rebuilt all page layouts, discarded controls absent from the destination, and could change viewport width when the native scrollbar appeared. That width change could trigger a second layout and a backing bitmap allocation. Owner-drawn child controls could also repaint while the parent was still updating layout state.
-
-MobSync now retains layouts by route and inputs, remembers per-page scroll position, reuses native child controls across navigation, and keeps a grow-on-demand backing bitmap. The scrollbar lives inside the viewport, so its visibility cannot change layout width. Button hover and press invalidate individual controls. Theme and page transitions schedule frames only while active. DPI changes still update fonts and geometry.
-
-The old full-client frame removed the standard non-client area without extending a DWM frame into the client. The custom title area also painted a separate strip. The new frame keeps the native overlapped window styles and requests a minimal compositor frame, rounded corners, and an active/inactive physical edge. Windows owns the elevation and its behavior during maximize and Snap. The integrated caption uses the same adaptive gradient as the page. Windows 11's hover Snap Layout flyout remains unavailable through the custom maximize button.
-
-The foreground launch uses independently masked pieces of the official MobSync PNG and settles on the complete supplied logo and starts identity loading on a background worker. Native dialogs, tooltips and tray menus follow Windows behavior. The redraw timer stops when animations finish or the window is hidden or minimized.
-
-WinUI 3 provides modern controls and accessibility, with Windows App SDK deployment and runtime overhead. Slint offers compiled layouts and optional software rendering, with a renderer and platform integration layer. Native Win32 was chosen for its direct system integration and limited runtime footprint. Win32 requires more manual layout and accessibility work. The custom-drawn dashboard labels and metric cards currently have limited screen-reader coverage. There are no measured idle CPU, GPU, or memory numbers for this release.
+Slint owns the desktop layout, rendering and animation. The existing hardware acceleration preference selects FemtoVG or the Slint software renderer on startup. If the accelerated window cannot open, MobSync retries in software mode for that launch. A hidden Win32 controller dispatches tray, clipboard, discovery and updater events, and the visible Slint window preserves the native title-bar hit targets and DWM frame.
 
 ## Module boundaries
 

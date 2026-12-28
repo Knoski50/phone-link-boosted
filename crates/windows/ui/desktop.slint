@@ -1,0 +1,468 @@
+import { ScrollView, Slider, ComboBox } from "std-widgets.slint";
+
+export struct Preference { title: string, detail: string, kind: int, command: int, checked: bool, options: [string], index: int }
+export struct MessageRow { title: string, detail: string, command: int, dismissed: bool }
+export global Theme {
+    in property <color> base: #14161c;
+    in property <color> wash: #18212e;
+    in property <color> sidebar: #181b22;
+    in property <color> surface: #1d2029;
+    in property <color> raised: #272b36;
+    in property <color> stroke: #2f333e;
+    in property <color> text: #f2f5fc;
+    in property <color> muted: #abb1bf;
+    in property <color> accent: #c2d9ff;
+    in property <color> tint: #253044;
+    in property <bool> motion: true;
+    out property <duration> quick: motion ? 140ms : 0ms;
+    out property <duration> page: motion ? 220ms : 0ms;
+}
+
+component Action inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected;
+    in property <bool> primary;
+    in property <bool> quiet;
+    in property <bool> enabled: true;
+    callback clicked();
+    min-width: 35px;
+    min-height: 34px;
+    preferred-height: 36px;
+    accessible-role: button;
+    accessible-label: label;
+    frame := Rectangle {
+        x: zone.pressed ? 2px : 0px;
+        y: zone.pressed ? 2px : zone.has-hover ? -1px : 0px;
+        width: parent.width - 2 * self.x;
+        height: parent.height - (zone.pressed ? 4px : 0px);
+        border-radius: 9px;
+        border-width: keys.has-focus ? 1px : 0px;
+        border-color: Theme.accent;
+        background: root.selected || root.primary ? Theme.tint : zone.has-hover && root.enabled ? Theme.raised : root.quiet ? transparent : Theme.surface;
+        opacity: root.enabled ? 1 : 0.46;
+        animate background, x, y, width, height { duration: Theme.quick; easing: ease-out; }
+        Text { text: root.label; color: root.selected || root.primary ? Theme.accent : Theme.text; font-size: 13px; font-weight: 550; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
+    }
+    keys := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == " " { root.clicked(); return accept; }
+            return reject;
+        }
+    }
+    zone := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { keys.focus(); root.clicked(); }
+    }
+}
+
+component Toggle inherits Rectangle {
+    in property <bool> checked;
+    in property <string> label;
+    callback toggled();
+    width: 46px;
+    height: 25px;
+    border-radius: 13px;
+    background: checked ? Theme.accent : Theme.raised;
+    border-width: 1px;
+    border-color: focus.has-focus ? Theme.accent : Theme.stroke;
+    accessible-role: switch;
+    accessible-label: label;
+    accessible-checked: checked;
+    animate background { duration: Theme.quick; }
+    Rectangle {
+        x: root.checked ? 24px : 4px;
+        y: 4px;
+        width: 17px;
+        height: 17px;
+        border-radius: 9px;
+        background: root.checked ? Theme.base : Theme.muted;
+        animate x { duration: Theme.motion ? 205ms : 0ms; easing: ease-out-back; }
+        animate background { duration: Theme.quick; }
+    }
+    focus := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == " " { root.toggled(); return accept; }
+            return reject;
+        }
+    }
+    TouchArea { mouse-cursor: pointer; clicked => { focus.focus(); root.toggled(); } }
+}
+
+component Label inherits Text {
+    color: Theme.text;
+    font-size: 14px;
+    vertical-alignment: center;
+    overflow: elide;
+}
+component Muted inherits Label { color: Theme.muted; font-size: 12px; }
+component Heading inherits Label { font-size: 24px; font-weight: 650; }
+component Tile inherits Rectangle {
+    border-radius: 13px;
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.stroke;
+    animate background, border-color { duration: Theme.quick; }
+}
+component Meter inherits Rectangle {
+    in property <float> progress;
+    height: 7px;
+    border-radius: 4px;
+    background: Theme.raised;
+    Rectangle { height: parent.height; width: parent.width * root.progress; border-radius: 4px; background: Theme.accent; animate width { duration: Theme.page; easing: ease-out; } }
+}
+component PreferenceCard inherits Tile {
+    in property <Preference> entry-data;
+    in property <int> gradient;
+    callback invoke(int);
+    callback set-gradient(int);
+    preferred-height: root.entry-data.detail == "" ? 54px : 72px;
+    HorizontalLayout {
+        padding: 12px;
+        spacing: 12px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 3px;
+            Label { text: root.entry-data.title; font-weight: 550; }
+            if root.entry-data.detail != "" : Muted { text: root.entry-data.detail; wrap: word-wrap; }
+        }
+        if root.entry-data.kind == 1 : Toggle { label: root.entry-data.title; checked: root.entry-data.checked; toggled => {root.invoke(root.entry-data.command);} }
+        if root.entry-data.kind == 2 : Action { label: "Open"; width: 92px; clicked => {root.invoke(root.entry-data.command);} }
+        if root.entry-data.kind == 3 : ComboBox {
+            width: 142px; model: root.entry-data.options; current-index: root.entry-data.index;
+            selected => {root.invoke(root.entry-data.command + self.current-index);}
+        }
+        if root.entry-data.kind == 4 : Slider {
+            width: 131px; minimum: 0; maximum: 30; step: 1; value: root.gradient;
+            released(value) => {root.set-gradient(round(value));}
+        }
+    }
+}
+component Scene inherits Rectangle {
+    in property <bool> active;
+    in property <int> direction: 1;
+    x: active ? 0px : direction * 18px;
+    y: active ? 0px : 5px;
+    opacity: active ? 1 : 0;
+    visible: active || self.opacity > 0.005;
+    animate x, y, opacity { duration: Theme.page; easing: ease-out; }
+    @children
+}
+
+component LaunchArtwork inherits Rectangle {
+    callback finished();
+    property <float> time: 0;
+    init => { self.time = 2000; }
+    animate time { duration: 2000ms; }
+    clip: true;
+    background: @linear-gradient(180deg, Theme.wash, Theme.base);
+    opacity: 1 - max(0, self.time - 1750) / 250;
+    Timer {
+        interval: 2000ms;
+        triggered => { self.stop(); root.finished(); }
+    }
+    Image {
+        source: @image-url("../../../packaging/splash/monitor.png");
+        x: (root.width - self.width)/2; y: (root.height - self.height)/2 - 23px;
+        width: 230px + min(1, root.time/400) * 30px; height: self.width;
+        opacity: root.time < 1750 ? min(1, root.time/400) : 0;
+        animate width, opacity {duration: 32ms; easing: ease-out;}
+    }
+    Image {
+        source: @image-url("../../../packaging/splash/phone.png");
+        x: (root.width - self.width)/2 - 45px * (1 - clamp((root.time - 700)/400,0,1));
+        y: (root.height - self.height)/2 - 23px - 31px * sin(180deg * clamp((root.time - 700)/400,0,1))
+           - 9px * abs(sin(360deg * clamp((root.time - 1100)/400,0,1))) * (1-clamp((root.time - 1100)/400,0,1));
+        width: 260px; height: self.width;
+        rotation-angle: 10deg * sin(180deg * clamp((root.time - 700)/400,0,1));
+        opacity: root.time < 1750 ? clamp((root.time - 400)/300,0,1) : 0;
+        animate opacity {duration: 32ms;}
+    }
+    Image {
+        source: @image-url("../../../packaging/splash/arrows.png");
+        x: (root.width - self.width)/2; y: (root.height - self.height)/2 - 23px;
+        width: 260px; height: self.width;
+        opacity: root.time < 1750 ? clamp((root.time - 1500)/250,0,1) : 0;
+    }
+    if root.time >= 1750 : Image {
+        source: @image-url("../../../packaging/mobsync.png");
+        x: (root.width - self.width)/2; y: (root.height - self.height)/2 - 23px;
+        width: 260px; height: self.width;
+    }
+    Heading {
+        y: root.height/2 + 92px; width: parent.width; horizontal-alignment: center;
+        text: "MobSync"; opacity: clamp((root.time - 1500)/250,0,1);
+    }
+    TouchArea { clicked => {root.finished();} }
+}
+
+export component Desktop inherits Window {
+    title: "MobSync";
+    icon: @image-url("../../../packaging/mobsync.png");
+    no-frame: true;
+    preferred-width: 1024px;
+    preferred-height: 745px;
+    min-width: 710px;
+    min-height: 490px;
+    default-font-family: "Segoe UI";
+    background: Theme.base;
+    in property <int> page;
+    in property <int> category;
+    in-out property <bool> splash;
+    in property <bool> mock;
+    in property <bool> paused;
+    in property <bool> dragging;
+    in property <bool> history;
+    in property <bool> busy;
+    in property <bool> offer;
+    in property <int> gradient;
+    in property <float> update-progress: -1;
+    in property <float> transfer-progress: -1;
+    in property <bool> transfer-canceled;
+    in property <string> transfer-detail;
+    in property <string> status;
+    in property <string> version-label;
+    in property <string> update-status;
+    in property <string> release-notes;
+    in property <string> latest-version;
+    in property <[Preference]> preferences;
+    in property <[MessageRow]> notifications;
+    in property <int> active-notifications;
+    in property <[string]> staged;
+    callback command(int);
+    callback set-gradient(int);
+    property <length> rail-width: root.width < 910px ? 74px : 216px;
+    property <length> category-width: root.width < 910px ? 144px : 172px;
+    property <[string]> tabs: ["Overview", "Files", "Notifications", "Settings"];
+    property <[string]> categories: ["General", "Appearance", "My device", "Connectivity", "Features", "Notifications", "About & updates"];
+
+    Rectangle {
+        background: @linear-gradient(180deg, Theme.wash, Theme.base);
+        animate background { duration: Theme.page; }
+    }
+    Image { x: 16px; y: 10px; width: 26px; height: 26px; source: @image-url("../../../packaging/mobsync.png"); }
+    Label { x: 49px; y: 0; height: 44px; text: "MobSync"; font-size: 17px; font-weight: 650; }
+    HorizontalLayout {
+        x: root.width - 135px; y: 4px; width: 135px; height: 38px;
+        Action { label: "−"; quiet: true; clicked => {root.command(360);} }
+        Action { label: "□"; quiet: true; clicked => {root.command(361);} }
+        Action { label: "×"; quiet: true; clicked => {root.command(362);} }
+    }
+    Rectangle {
+        y: 46px; width: root.rail-width; height: root.height - self.y; background: Theme.sidebar;
+        animate background { duration: Theme.page; }
+        VerticalLayout {
+            padding: 12px; spacing: 9px;
+            Tile {
+                height: 130px;
+                VerticalLayout {
+                    padding: 9px; spacing: 3px;
+                    Image { height: 45px; source: @image-url("../../../packaging/mobsync.png"); }
+                    if root.rail-width > 100px : Label { text: root.mock ? "Studio phone" : "Your devices"; font-weight: 600; }
+                    Muted { text: root.rail-width < 100px ? "○" : root.mock ? "Demo · Disconnected" : "○  No phone connected"; }
+                    if root.rail-width > 100px : Action { label: "Device settings"; quiet: true; clicked => {root.command(364);} }
+                }
+            }
+            Action { label: root.rail-width < 100px ? "⇧" : "Send files"; clicked => {root.command(365);} }
+            Action { label: root.rail-width < 100px ? "▤" : root.paused ? "Resume clipboard" : "Pause clipboard"; clicked => {root.command(366);} }
+            if root.rail-width > 100px : Label { height: 27px; text: "Notifications"; font-weight: 600; }
+            if root.rail-width > 100px && root.active-notifications == 0 : Muted { height: 33px; text: "No active notifications"; }
+            for notice in root.notifications : Rectangle {
+                visible: root.rail-width > 100px && !notice.dismissed;
+                height: self.visible ? 23px : 0px;
+                Muted { text: notice.title; }
+            }
+            Rectangle { vertical-stretch: 1; }
+        }
+    }
+    Rectangle {
+        x: root.rail-width + 12px; y: 53px; height: 39px; width: 440px;
+        for tab[i] in root.tabs : Action {
+            x: i * 110px; width: 105px; height: 34px;
+            label: tab; quiet: true; selected: i == root.page;
+            clicked => { root.command(100 + i); }
+        }
+        Rectangle {
+            x: root.page * 110px + 15px; y: 36px;
+            width: 24px; height: 3px; border-radius: 2px; background: Theme.accent;
+            animate x { duration: Theme.page; easing: ease-out; }
+        }
+    }
+    Rectangle {
+        x: root.rail-width + 4px; y: 98px; width: root.width - self.x - 8px; height: root.height - self.y - 8px;
+        border-radius: 15px; background: Theme.base.mix(Theme.surface, 48%); clip: true;
+        animate background { duration: Theme.page; }
+
+        overview := Scene {
+            active: root.page == 0; direction: 0 < root.page ? -1 : 1; width: parent.width; height: parent.height;
+            ScrollView {
+                width: parent.width; height: parent.height;
+                VerticalLayout {
+                    padding: 22px; spacing: 12px;
+                    Heading { text: "Overview"; height: 37px; }
+                    Tile {
+                        height: 166px;
+                        HorizontalLayout {
+                            padding: 17px; spacing: 16px;
+                            Image { source: @image-url("../../../packaging/mobsync.png"); width: 120px; }
+                            VerticalLayout {
+                                spacing: 4px;
+                                Muted { text: root.mock ? "DEMO DEVICE" : "DISCONNECTED"; }
+                                Heading { text: root.mock ? "Studio phone" : "No phone connected"; }
+                                Muted { text: root.mock ? "Example Android · LAN · Wi-Fi" : "Connect an Android phone when pairing becomes available."; wrap: word-wrap; }
+                                if root.mock : Meter { progress: 0.8; }
+                                if root.mock : Muted { text: "80% · Charging · 42 GB free"; }
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 10px;
+                        Action { label: "⇧   Send files"; primary: true; height: 56px; clicked => {root.command(300);} }
+                        Action { label: root.paused ? "Resume clipboard" : "Pause clipboard"; height: 56px; clicked => {root.command(302);} }
+                    }
+                    Label { text: "Recent transfers"; font-weight: 650; }
+                    Muted { text: root.mock ? "Demo · Studio brief.pdf · Sent" : "No transfers yet"; }
+                }
+            }
+        }
+        files := Scene {
+            active: root.page == 1; direction: 1 < root.page ? -1 : 1; width: parent.width; height: parent.height;
+            ScrollView {
+                width: parent.width; height: parent.height;
+                VerticalLayout {
+                    padding: 22px; spacing: 11px;
+                    Heading { text: "Files"; height: 37px; }
+                    Tile {
+                        height: 115px; background: root.dragging ? Theme.tint : Theme.surface;
+                        VerticalLayout {
+                            padding: 12px; spacing: 7px;
+                            Label { text: root.dragging ? "Drop to add to the queue" : "Drop files or folders here"; font-weight: 600; }
+                            Muted { text: "Items are staged on this PC until transfer support is available."; wrap: word-wrap; }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Action { label: "Choose files"; primary: true; clicked => {root.command(300);} }
+                                Action { label: "Choose folder"; clicked => {root.command(301);} }
+                            }
+                        }
+                    }
+                    Label { text: "Transfers"; font-weight: 600; }
+                    if root.staged.length == 0 && !root.mock : Muted { text: "Your transfer queue is empty."; }
+                    for item in root.staged : Tile { height: 39px; Label { x: 12px; width: parent.width - 24px; height: parent.height; text: item; } }
+                    if root.staged.length > 0 : HorizontalLayout {
+                        spacing: 8px;
+                        Action { label: "Remove first"; clicked => {root.command(352);} }
+                        Action { label: "Clear queue"; clicked => {root.command(304);} }
+                    }
+                    if root.mock : Tile {
+                        height: 118px;
+                        VerticalLayout {
+                            padding: 12px; spacing: 6px;
+                            Label { text: "Demo outgoing · Studio photos.zip"; }
+                            Muted { text: root.transfer-detail; }
+                            Meter { progress: root.transfer-progress; }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                if !root.transfer-canceled : Action { label: "Cancel"; clicked => {root.command(353);} }
+                                if root.transfer-canceled : Action { label: "Retry"; clicked => {root.command(354);} }
+                                if root.transfer-canceled : Action { label: "Resume"; clicked => {root.command(355);} }
+                            }
+                        }
+                    }
+                    if root.mock : Muted { text: "Demo incoming · Reference.png · Awaiting approval"; }
+                    Action { label: root.history ? "Hide transfer history" : "Transfer history"; clicked => {root.command(358);} }
+                    if root.history : Muted { text: root.mock ? "Demo · Studio brief.pdf · Sent" : "No completed transfers"; }
+                }
+            }
+        }
+        notification-scene := Scene {
+            active: root.page == 2; direction: 2 < root.page ? -1 : 1; width: parent.width; height: parent.height;
+            ScrollView {
+                width: parent.width; height: parent.height;
+                VerticalLayout {
+                    padding: 22px; spacing: 10px;
+                    Heading { text: "Notifications"; height: 37px; }
+                    Muted { text: root.active-notifications + " active" + (root.mock ? " · Demo" : ""); }
+                    if root.active-notifications == 0 : Tile {
+                        height: 116px;
+                        VerticalLayout {
+                            padding: 17px; spacing: 7px;
+                            Label { text: "You’re all caught up"; font-weight: 650; }
+                            Muted { text: "Phone notifications will appear here when mirroring is available."; wrap: word-wrap; }
+                        }
+                    }
+                    for item in root.notifications : Tile {
+                        height: item.dismissed ? 0px : item.detail == "" ? 62px : 86px;
+                        opacity: item.dismissed ? 0 : 1;
+                        visible: self.opacity > 0.005;
+                        clip: true;
+                        animate height, opacity {duration: Theme.page; easing: ease-out;}
+                        HorizontalLayout {
+                            padding: 12px; spacing: 10px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                Label { text: item.title; font-weight: 600; }
+                                if item.detail != "" : Muted { text: item.detail; wrap: word-wrap; }
+                            }
+                            Action { label: "Dismiss"; width: 82px; enabled: !item.dismissed; clicked => {root.command(item.command);} }
+                        }
+                    }
+                }
+            }
+        }
+        settings-pane := Scene {
+            active: root.page == 3; direction: 3 < root.page ? -1 : 1; width: parent.width; height: parent.height;
+            Rectangle {
+                x: 3px; y: 3px; width: root.category-width - 5px; height: parent.height - 6px;
+                background: Theme.sidebar; border-radius: 12px;
+                Label { x: 13px; y: 13px; height: 31px; text: "Preferences"; font-weight: 650; }
+                for name[i] in root.categories : Action {
+                    x: 10px; y: 52px + i * 40px; width: parent.width - 20px; height: 34px;
+                    label: name; quiet: true; selected: i == root.category; clicked => { root.command(200 + i); }
+                }
+                Rectangle {
+                    x: 4px; y: 60px + root.category * 40px; width: 3px; height: 18px; border-radius: 2px; background: Theme.accent;
+                    animate y { duration: Theme.page; easing: ease-out; }
+                }
+            }
+            ScrollView {
+                x: root.category-width; width: parent.width - self.x; height: parent.height;
+                VerticalLayout {
+                    padding: 20px; spacing: 9px;
+                    Heading { text: root.categories[root.category]; height: 39px; }
+                    if root.category == 6 : Tile {
+                        height: 89px;
+                        HorizontalLayout {
+                            padding: 12px; spacing: 9px;
+                            Image { width: 48px; source: @image-url("../../../packaging/mobsync.png"); }
+                            VerticalLayout {
+                                Label { text: root.version-label; font-weight: 650; }
+                                Muted { text: "Latest version: " + root.latest-version; }
+                                Muted { text: root.update-status; }
+                            }
+                        }
+                    }
+                    if root.category == 6 && root.update-progress >= 0 : Meter { progress: root.update-progress; }
+                    if root.category == 6 && !root.busy : Action { label: "Check for updates"; primary: true; clicked => {root.command(340);} }
+                    if root.category == 6 && root.offer : Muted { text: root.release-notes; wrap: word-wrap; overflow: clip; }
+                    if root.category == 6 && root.offer && !root.busy : HorizontalLayout {
+                        spacing: 6px;
+                        Action { label: "Install update"; primary: true; clicked => {root.command(341);} }
+                        Action { label: "Postpone"; clicked => {root.command(342);} }
+                        Action { label: "Skip release"; clicked => {root.command(343);} }
+                    }
+                    for entry in root.preferences : PreferenceCard {
+                        entry-data: entry; gradient: root.gradient;
+                        invoke(id) => {root.command(id);}
+                        set-gradient(value) => {root.set-gradient(value);}
+                    }
+                }
+            }
+        }
+    }
+    if root.status != "" : Tile {
+        x: root.rail-width + 16px; y: root.height - 44px; width: root.width - self.x - 18px; height: 35px;
+        Muted { x: 11px; width: parent.width - 22px; height: parent.height; text: root.status; }
+    }
+    if root.splash : LaunchArtwork { finished => {root.splash = false;} }
+}

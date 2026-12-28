@@ -14,7 +14,7 @@ Provision the release signing key offline or through the release owner's control
 4. Publish all three resulting files as assets on the stable GitHub Release with tag `v<VERSION>`.
 
 ```bash
-python packaging/sign-release.py 0.1.3 notes.md artifacts/MobSync-windows-x64-setup.exe /secure/location/release-key.pem
+python packaging/sign-release.py 0.1.5 notes.md artifacts/MobSync-windows-x64-setup.exe /secure/location/release-key.pem
 ```
 
 The workflow builds the x64 setup file and attaches it to the workflow run. Signing and publishing are release-owner operations. Install the first signed GitHub release manually to enroll its public key if you previously installed a review build. Future release manifests must use the same private key. Keep a secure backup of that key outside the checkout.

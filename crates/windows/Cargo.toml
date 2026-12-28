@@ -13,6 +13,8 @@ ed25519-dalek = { version = "2", features = ["rand_core"] }
 hex = "0.4"
 
 [target.'cfg(windows)'.dependencies]
+slint = { version = "=1.13.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg", "renderer-software", "raw-window-handle-06"] }
+raw-window-handle = "0.6"
 mdns-sd = "0.18"
 getrandom = "0.2"
 zeroize = "1"
@@ -29,4 +31,4 @@ windows-sys = { version = "0.61", features = [
 
 [build-dependencies]
 winresource = "0.1"
-cc = "1"
+slint-build = "=1.13.1"

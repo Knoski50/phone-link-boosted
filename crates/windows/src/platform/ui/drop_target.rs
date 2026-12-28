@@ -172,14 +172,14 @@ unsafe extern "system" fn drop(
     0
 }
 
-pub(super) unsafe fn register(hwnd: HWND) -> bool {
+pub(super) unsafe fn register(hwnd: HWND, controller: HWND) -> bool {
     if OleInitialize(ptr::null()) < 0 {
         return false;
     }
     let target = Box::into_raw(Box::new(Target {
         table: &TABLE,
         refs: std::cell::Cell::new(1),
-        hwnd,
+        hwnd: controller,
         accepts: false,
     }));
     let status = RegisterDragDrop(hwnd, target.cast());

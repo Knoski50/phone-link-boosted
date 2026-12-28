@@ -6,6 +6,8 @@ mod settings;
 mod ui;
 mod updater;
 
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use slint::ComponentHandle;
 use std::{cell::RefCell, ffi::OsStr, os::windows::ffi::OsStrExt, ptr, sync::mpsc};
 use windows_sys::Win32::{
     Foundation::*,
@@ -83,8 +85,52 @@ pub fn run() {
             CloseHandle(mutex);
             return;
         };
+        let software_fallback = argument.as_deref() == Some(OsStr::new("--software-fallback"));
+        let hardware = config.hardware_acceleration && !software_fallback;
+        let background = argument.as_deref() == Some(OsStr::new("--background"));
         let start_minimized = config.start_minimized;
-
+        let backend = slint::BackendSelector::new()
+            .backend_name("winit".into())
+            .renderer_name(if hardware { "femtovg" } else { "software" }.into());
+        let desktop = backend
+            .select()
+            .and_then(|_| ui::Desktop::new())
+            .and_then(|ui| {
+                ui.show()?;
+                Ok(ui)
+            });
+        let desktop = match desktop {
+            Ok(ui) => ui,
+            Err(error) => {
+                CloseHandle(mutex);
+                if hardware {
+                    if let Ok(exe) = std::env::current_exe() {
+                        if std::process::Command::new(exe)
+                            .arg("--software-fallback")
+                            .spawn()
+                            .is_ok()
+                        {
+                            return;
+                        }
+                    }
+                }
+                alert(&format!("MobSync could not open its Slint window. {error}"));
+                return;
+            }
+        };
+        let native = match desktop
+            .window()
+            .window_handle()
+            .window_handle()
+            .map(|handle| handle.as_raw())
+        {
+            Ok(RawWindowHandle::Win32(handle)) => handle.hwnd.get() as HWND,
+            _ => {
+                CloseHandle(mutex);
+                alert("MobSync could not get its Windows window handle.");
+                return;
+            }
+        };
         let instance = GetModuleHandleW(ptr::null());
         let resource = 1_usize as *const u16;
         let icon = LoadImageW(instance, resource, IMAGE_ICON, 256, 256, LR_SHARED) as HICON;
@@ -96,52 +142,75 @@ pub fn run() {
             GetSystemMetrics(SM_CYSMICON),
             LR_SHARED,
         ) as HICON;
+        SendMessageW(native, WM_SETICON, ICON_BIG as usize, icon as LPARAM);
+        SendMessageW(
+            native,
+            WM_SETICON,
+            ICON_SMALL as usize,
+            small_icon as LPARAM,
+        );
         let mut class: WNDCLASSEXW = std::mem::zeroed();
         class.cbSize = std::mem::size_of::<WNDCLASSEXW>() as u32;
-        class.lpfnWndProc = Some(window_proc);
+        class.lpfnWndProc = Some(controller_proc);
         class.hInstance = instance;
-        class.hIcon = icon;
-        class.hIconSm = small_icon;
-        class.hCursor = LoadCursorW(ptr::null_mut(), IDC_ARROW);
         let class_name = wide(CLASS);
         class.lpszClassName = class_name.as_ptr();
-        if RegisterClassExW(&class) == 0 {
-            CloseHandle(mutex);
-            alert("MobSync could not register its window.");
-            return;
-        }
-        let window = CreateWindowExW(
+        RegisterClassExW(&class);
+        let controller = CreateWindowExW(
             0,
             class_name.as_ptr(),
-            wide("MobSync").as_ptr(),
-            WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
-            CW_USEDEFAULT,
-            CW_USEDEFAULT,
-            1024,
-            745,
+            wide("MobSync services").as_ptr(),
+            0,
+            0,
+            0,
+            0,
+            0,
             ptr::null_mut(),
             ptr::null_mut(),
             instance,
             ptr::null(),
         );
-        if window.is_null() {
+        if controller.is_null() {
             CloseHandle(mutex);
-            alert("MobSync could not open its window.");
+            alert("MobSync could not start its Windows services.");
             return;
         }
+        desktop.on_command(move |id| {
+            PostMessageW(controller, WM_COMMAND, id as usize, 0);
+        });
+        desktop.on_set_gradient(move |value| {
+            PostMessageW(controller, ui::GRADIENT_CHANGED, value as usize, 0);
+        });
+        desktop.window().on_close_requested(move || {
+            PostMessageW(controller, WM_CLOSE, 0, 0);
+            slint::CloseRequestResponse::KeepWindowShown
+        });
+        let desktop_ref = desktop.as_weak();
         let state = Box::new(RefCell::new(ui::App::new(
-            window, icon, small_icon, root, config,
+            controller, desktop, icon, small_icon, root, config,
         )));
         SetWindowLongPtrW(
-            window,
+            controller,
             GWLP_USERDATA,
             (&*state as *const RefCell<ui::App>) as isize,
         );
-        let background = argument.as_deref() == Some(OsStr::new("--background"));
-        let dark = state.borrow().is_dark();
-        frame::apply(window, dark);
+        windows_sys::Win32::UI::Shell::SetWindowSubclass(
+            native,
+            Some(chrome_proc),
+            1,
+            controller as usize,
+        );
+        // Winit owns the real window. Keep sizing and Snap styles on the captionless frame.
+        let style = GetWindowLongW(native, GWL_STYLE) as u32;
+        SetWindowLongW(
+            native,
+            GWL_STYLE,
+            (style | WS_CAPTION | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU)
+                as i32,
+        );
+        frame::apply(native, state.borrow().is_dark());
         SetWindowPos(
-            window,
+            native,
             ptr::null_mut(),
             0,
             0,
@@ -149,25 +218,37 @@ pub fn run() {
             0,
             SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
         );
-        let tray = state.borrow_mut().initialize(!background);
-        if !background || !start_minimized {
-            ShowWindow(window, SW_SHOW);
-        } else if !tray {
-            ShowWindow(window, SW_SHOWMINNOACTIVE);
-        }
-        let mut msg: MSG = std::mem::zeroed();
-        while GetMessageW(&mut msg, ptr::null_mut(), 0, 0) > 0 {
-            if IsDialogMessageW(window, &msg) == 0 {
-                TranslateMessage(&msg);
-                DispatchMessageW(&msg);
+        // MobSync already has a Windows file drop target with a bounded path queue.
+        windows_sys::Win32::System::Ole::RevokeDragDrop(native);
+        let tray = state.borrow_mut().initialize(native, !background);
+        if background && start_minimized {
+            if tray {
+                if let Some(ui) = desktop_ref.upgrade() {
+                    let _ = ui.hide();
+                }
+            } else {
+                ShowWindow(native, SW_SHOWMINNOACTIVE);
             }
         }
+        if let Err(error) = slint::run_event_loop_until_quit() {
+            alert(&format!("MobSync closed its UI. {error}"));
+        }
+        windows_sys::Win32::UI::Shell::RemoveWindowSubclass(native, Some(chrome_proc), 1);
+        SetWindowLongPtrW(controller, GWLP_USERDATA, 0);
         drop(state);
+        DestroyWindow(controller);
         CloseHandle(mutex);
     }
 }
 
-unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+unsafe extern "system" fn chrome_proc(
+    window: HWND,
+    message: u32,
+    w: WPARAM,
+    l: LPARAM,
+    _: usize,
+    controller: usize,
+) -> LRESULT {
     use windows_sys::Win32::Graphics::Gdi::{
         GetMonitorInfoW, MonitorFromWindow, ScreenToClient, MONITORINFO, MONITOR_DEFAULTTONEAREST,
     };
@@ -232,17 +313,32 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
         }
         return HTCLIENT as isize;
     }
-    if message == WM_DESTROY {
-        PostQuitMessage(0);
+    if message == WM_SIZE && w as u32 == SIZE_MINIMIZED {
+        PostMessageW(controller as HWND, WM_SIZE, w, l);
+    }
+    if message == WM_DROPFILES {
+        SendMessageW(controller as HWND, message, w, l);
         return 0;
     }
-    if message == WM_GETMINMAXINFO {
-        let info = &mut *(l as *mut MINMAXINFO);
-        let dpi = GetDpiForWindow(window).max(96) as i32;
-        info.ptMinTrackSize.x = 710 * dpi / 96;
-        info.ptMinTrackSize.y = 490 * dpi / 96;
-        return 0;
+    if matches!(
+        message,
+        WM_DWMCOLORIZATIONCOLORCHANGED
+            | WM_THEMECHANGED
+            | WM_SETTINGCHANGE
+            | WM_DWMCOMPOSITIONCHANGED
+            | WM_ACTIVATE
+    ) {
+        PostMessageW(controller as HWND, message, w, l);
     }
+    windows_sys::Win32::UI::Shell::DefSubclassProc(window, message, w, l)
+}
+
+unsafe extern "system" fn controller_proc(
+    window: HWND,
+    message: u32,
+    w: WPARAM,
+    l: LPARAM,
+) -> LRESULT {
     let state = GetWindowLongPtrW(window, GWLP_USERDATA) as *const RefCell<ui::App>;
     if let Some(state) = state.as_ref() {
         if let Ok(mut app) = state.try_borrow_mut() {

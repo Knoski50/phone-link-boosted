@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.5
+
+- Migrated the desktop interface to Slint while preserving MobSync’s layout, branding and Windows services.
+- Replaced the custom frame drawing and animation stack with Slint components, transitions and software or FemtoVG rendering.
+
+## 0.1.4
+
+- Added a persistent device rail and horizontal workspace tabs with a dedicated Settings category pane.
+- Smoothed rounded surfaces and control edges with antialiased paths.
+- Reworked navigation around a short directional slide and fade with an animated tab indicator.
+
 ## 0.1.3
 
 - Installed the official transparent MobSync artwork throughout Windows and introduced a layered foreground launch animation using that artwork.
