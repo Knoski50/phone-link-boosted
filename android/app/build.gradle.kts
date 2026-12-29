@@ -8,9 +8,7 @@ plugins {
 }
 
 // The version comes from the workspace (Cargo.toml), like the PC app's.
-val appVersion: String = rootProject.file("../Cargo.toml").readLines()
-    .first { it.startsWith("version = ") }
-    .substringAfter('"').substringBefore('"')
+val appVersion: String = providers.gradleProperty("mobsync.version").orElse("0.1.9").get()
 /**
  * Every build must have a larger code than the last one it updates. 1.2.3 → 10203999,
  * and its nightlies 1.2.3-nightly.N → 10203000 + N, between the release before and
@@ -77,8 +75,8 @@ android {
     ndkVersion = "30.0.16248370"
 
     defaultConfig {
-        applicationId = "app.nectarlink"
-        minSdk = 26
+        applicationId = "app.mobsync.android"
+        minSdk = 34
         targetSdk = 37
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         versionCode = appVersionCode

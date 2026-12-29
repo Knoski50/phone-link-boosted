@@ -112,7 +112,7 @@ internal fun AppearancePage(env: SettingsEnv) {
             selected = appearance.mode,
             onSelect = { value -> env.onAppearance { it.copy(mode = value) } },
         )
-        if (bloomLike && !artwork && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        if (!artwork && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             SwitchRow(
                 key = SettingRow.WALLPAPER_COLORS.key,
                 title = stringResource(R.string.settings_dynamic_color),

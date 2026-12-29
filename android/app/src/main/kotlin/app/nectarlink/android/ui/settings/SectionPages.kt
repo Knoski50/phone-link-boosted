@@ -121,7 +121,24 @@ private fun SettingsCardScope.DeviceLinks(env: SettingsEnv, base: String, hint: 
 
 @Composable
 private fun NotificationsPage(env: SettingsEnv) {
+    val context = LocalContext.current
+    var privacy by remember { mutableStateOf(app.nectarlink.android.notifications.NotificationPrivacy.get(context)) }
     SettingsGroup(null) {
+        SegmentRow(
+            key = "notifications.privacy",
+            title = stringResource(R.string.mobsync_notification_privacy),
+            options = listOf(
+                "Off" to stringResource(R.string.mobsync_privacy_off),
+                "Icons" to stringResource(R.string.mobsync_privacy_icons),
+                "Titles" to stringResource(R.string.mobsync_privacy_titles),
+                "Full" to stringResource(R.string.mobsync_privacy_full),
+            ),
+            selected = privacy.name,
+            onSelect = {
+                privacy = app.nectarlink.android.notifications.NotificationPrivacy.valueOf(it)
+                app.nectarlink.android.notifications.NotificationPrivacy.set(context, privacy)
+            },
+        )
         NotificationAccessRow(env.state.notificationAccess, env.permissions)
         SwitchRow(
             key = SettingRow.QUIET.key,

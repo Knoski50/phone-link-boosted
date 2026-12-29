@@ -1,3 +1,7 @@
+## MobSync Android 0.1.9
+
+- First ARM64 Android companion with MobSync branding, Material You, a transfer widget, and source-side notification privacy.
+
 ## MobSync 0.1.8
 
 - Show the transparent MobSync logo and a short foreground startup reveal.

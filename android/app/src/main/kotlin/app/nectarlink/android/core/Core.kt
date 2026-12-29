@@ -338,19 +338,21 @@ class Core(context: Context, private val scope: CoroutineScope) : EventListener 
     @Volatile private var lastSignal: SignalSnapshot = SignalSnapshot()
     @Volatile private var lastReportedBattery: app.nectarlink.core.Battery? = null
 
-    private fun pushBatteryAndSignal() {
+    private fun pushBatteryAndSignal(force: Boolean = false) {
         val base = lastBattery ?: return
         val sig = lastSignal
         // The phone's own charging limits, so its PCs alert at the same levels (#1219).
         val limits = app.nectarlink.android.notifications.BatteryLimits.current(context)
         val merged = base.copy(
+            level = (base.level.toInt() / 10 * 10).toUByte(),
+            fullIn = null,
             cellBars = sig.cellBars,
             cellType = sig.cellType,
             wifiBars = sig.wifiBars,
             unplugAt = limits.unplugAtForPc?.toUByte(),
             plugInAt = limits.plugInAtForPc?.toUByte(),
         )
-        if (merged != lastReportedBattery) {
+        if (force || merged != lastReportedBattery) {
             lastReportedBattery = merged
             node?.let { scope.launch { it.updateBattery(merged) } }
         }
@@ -735,6 +737,11 @@ class Core(context: Context, private val scope: CoroutineScope) : EventListener 
                         app.nectarlink.android.widget.Widgets.refreshAll(context, _state.value)
                     }
             }
+            currentRunScope.launch(Dispatchers.IO) {
+                _state.map { it.transfers }.distinctUntilChanged().collect {
+                    app.nectarlink.android.widget.TransferWidgetProvider.transferChanged(context, _state.value)
+                }
+            }
             currentRunScope.launch(Dispatchers.Default) {
                 // The volume buttons reach a PC whose volume this phone may set.
                 _state
@@ -785,6 +792,12 @@ class Core(context: Context, private val scope: CoroutineScope) : EventListener 
                 // Allow first Compose frame to draw before registering BroadcastReceivers and ContentObservers on Main.
                 delay(48L)
                 battery.start()
+                launch {
+                    while (true) {
+                        delay(600_000L)
+                        if (_state.value.devices.any { it.online }) pushBatteryAndSignal(force = true)
+                    }
+                }
                 // New charging limits: the PCs hear them, and what's posted is checked again (#1219).
                 launch {
                     app.nectarlink.android.notifications.BatteryLimits.flow(context).collect {
@@ -924,12 +937,15 @@ class Core(context: Context, private val scope: CoroutineScope) : EventListener 
         runScope?.launch(Dispatchers.Main) { if (granted) phoneMedia.start() else phoneMedia.stop() }
         enqueueNotificationOp { node ->
             node.updatePower(powerLevel(), capabilities(granted))
-            node.notificationsReset(showing)
+            node.notificationsReset(filterNotifications(showing))
         }
     }
 
     fun notificationPosted(notification: Notification) {
-        enqueueNotificationOp { it.notificationPosted(notification) }
+        enqueueNotificationOp { node ->
+            app.nectarlink.android.notifications.NotificationPrivacy.get(context).filter(notification)
+                ?.let { node.notificationPosted(it) }
+        }
     }
 
     fun notificationRemoved(key: String) {
@@ -937,7 +953,12 @@ class Core(context: Context, private val scope: CoroutineScope) : EventListener 
     }
 
     fun notificationsRefreshed(showing: List<Notification>) {
-        enqueueNotificationOp { it.notificationsReset(showing) }
+        enqueueNotificationOp { it.notificationsReset(filterNotifications(showing)) }
+    }
+
+    private fun filterNotifications(items: List<Notification>): List<Notification> {
+        val privacy = app.nectarlink.android.notifications.NotificationPrivacy.get(context)
+        return items.mapNotNull(privacy::filter)
     }
 
     @Volatile private var lastSensitiveAccess = false

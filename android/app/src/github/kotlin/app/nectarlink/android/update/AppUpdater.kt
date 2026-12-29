@@ -24,7 +24,6 @@ import app.nectarlink.android.BuildConfig
 import app.nectarlink.android.NectarlinkApplication
 import app.nectarlink.android.R
 import app.nectarlink.android.ui.MainActivity
-import app.nectarlink.core.openSignedFeed
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -290,79 +289,35 @@ class AppUpdater(context: Context) {
      * Stable reads the stable one, Nightly both, since a release newer than the
      * last nightly is for nightly installs too.
      */
-    private fun latest(channel: Channel): Update? {
-        val feeds = if (channel == Channel.Nightly) listOf(Channel.Stable, Channel.Nightly) else listOf(Channel.Stable)
-        var newest: Update? = null
-        var failure: Exception? = null
-        for (feedChannel in feeds) {
-            val feed = try {
-                fetchFeed(feedChannel) ?: continue
-            } catch (e: IOException) {
-                failure = e
-                continue
-            } catch (e: org.json.JSONException) {
-                failure = e
-                continue
-            }
-            runCatching { onFeedSeen?.invoke(feedChannel.key, feed.getString("version")) }
-            val update = feedUpdate(feed, BuildConfig.VERSION_NAME) ?: continue
-            if (newest == null || isNewer(update.version, newest.version)) newest = update
-        }
-        // Only signed feeds count: falling back to GitHub's releases would let
-        // whoever can change them get around the signature. A feed that failed
-        // is said, unless the other one found an update anyway: "up to date"
-        // would hide a feed that's broken or tampered with.
-        if (newest == null) failure?.let { throw it }
-        return newest
-    }
-
-    /**
-     * The channel's feed, checked for what it must be, or null when none is
-     * published. Read signed (`<channel>.sig.json`) and only kept once its
-     * signatures hold against the keys built into the app. A conditional
-     * request: while the feed is unchanged GitHub answers 304, and the signed
-     * copy kept from last time is opened again, so a key this build no longer
-     * trusts can't live on in it.
-     */
-    private fun fetchFeed(channel: Channel): JSONObject? {
-        val etagKey = "signedFeedEtag.${channel.key}"
-        val envelopeKey = "signedFeedEnvelope.${channel.key}"
-        // Earlier builds kept the opened feed, not what was signed.
-        val legacyKey = "signedFeedBody.${channel.key}"
-        if (prefs.contains(legacyKey)) prefs.edit { remove(legacyKey) }
-        val etag = prefs.getString(etagKey, null)
-        val connection = connect("$FEEDS${channel.key}.sig.json", etag = etag?.takeIf { prefs.contains(envelopeKey) })
-        val feed = try {
-            when (val code = connection.responseCode) {
-                HttpURLConnection.HTTP_NOT_MODIFIED -> {
-                    val kept = prefs.getString(envelopeKey, null) ?: throw IOException("no kept feed")
-                    val text = openSignedFeed(kept.toByteArray(Charsets.UTF_8)) ?: run {
-                        prefs.edit { remove(etagKey).remove(envelopeKey) }
-                        throw UnverifiedFeed()
-                    }
-                    checkedFeed(JSONObject(text), channel)
+    private fun latest(@Suppress("UNUSED_PARAMETER") channel: Channel): Update? {
+        val connection = connect("https://api.github.com/repos/Knoski50/phone-link-boosted/releases?per_page=15")
+        try {
+            if (connection.responseCode != HttpURLConnection.HTTP_OK) throw HttpStatus(connection.responseCode)
+            val releases = org.json.JSONArray(String(readLimited(connection, 512 * 1024), Charsets.UTF_8))
+            var newest: Update? = null
+            for (index in 0 until releases.length()) {
+                val release = releases.getJSONObject(index)
+                val tag = release.optString("tag_name")
+                if (!tag.matches(Regex("android-v[0-9]+[.][0-9]+[.][0-9]+")) ||
+                    release.optBoolean("draft") || release.optBoolean("prerelease")) continue
+                val version = tag.removePrefix("android-v")
+                if (!isNewer(version, newest?.version ?: BuildConfig.VERSION_NAME)) continue
+                val name = "MobSync-$version-android-arm64.apk"
+                val expectedUrl = "${RELEASE_DOWNLOADS}$tag/$name"
+                val assets = release.optJSONArray("assets") ?: continue
+                for (assetIndex in 0 until assets.length()) {
+                    val asset = assets.getJSONObject(assetIndex)
+                    if (asset.optString("name") != name || asset.optString("browser_download_url") != expectedUrl) continue
+                    val hash = asset.optString("digest").removePrefix("sha256:")
+                    if (!hash.matches(Regex("[0-9a-f]{64}"))) continue
+                    newest = Update(version, "${NOTES}releases/tag/$tag", expectedUrl, name, hash)
+                    break
                 }
-                HttpURLConnection.HTTP_OK -> {
-                    val envelope = readLimited(connection, MAX_FEED)
-                    val text = openSignedFeed(envelope) ?: throw UnverifiedFeed()
-                    val newEtag = connection.getHeaderField("ETag")?.takeIf { it.length <= 200 }
-                    val checked = checkedFeed(JSONObject(text), channel)
-                    prefs.edit {
-                        if (newEtag != null) {
-                            putString(etagKey, newEtag).putString(envelopeKey, String(envelope, Charsets.UTF_8))
-                        } else {
-                            remove(etagKey).remove(envelopeKey)
-                        }
-                    }
-                    checked
-                }
-                HttpURLConnection.HTTP_NOT_FOUND -> return null
-                else -> throw HttpStatus(code)
             }
+            return newest
         } finally {
             connection.disconnect()
         }
-        return takeFeed(channel, feed)
     }
 
     /**
@@ -595,12 +550,23 @@ class AppUpdater(context: Context) {
         _state.value = State.Downloading(update, done, maxOf(total, 0), waitingForNetwork = false)
     }
 
+    @Suppress("DEPRECATION")
     private fun commit(apk: File) {
+        val manager = context.packageManager
+        val flags = android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES
+        val installed = manager.getPackageInfo(context.packageName, flags)
+        val candidate = manager.getPackageArchiveInfo(apk.absolutePath, flags) ?: throw DamagedException()
+        val signer = installed.signingInfo?.apkContentsSigners?.toSet().orEmpty()
+        if (candidate.packageName != context.packageName || candidate.longVersionCode <= installed.longVersionCode ||
+            signer.isEmpty() || signer != candidate.signingInfo?.apkContentsSigners?.toSet()) {
+            throw DamagedException()
+        }
+
         val installer = context.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(context.packageName)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+                setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
             }
         }
         val id = installer.createSession(params)
@@ -780,12 +746,10 @@ class AppUpdater(context: Context) {
 
     companion object {
         private const val TAG = "AppUpdater"
-        /** The channels' signed feeds: `<FEEDS><channel>.sig.json`. */
-        private const val FEEDS = "https://raw.githubusercontent.com/thtbee/nectarlink/channels/"
 
         /** The only place an update is downloaded from. */
-        private const val RELEASE_DOWNLOADS = "https://github.com/thtbee/nectarlink/releases/download/"
-        private const val NOTES = "https://github.com/thtbee/nectarlink/"
+        private const val RELEASE_DOWNLOADS = "https://github.com/Knoski50/phone-link-boosted/releases/download/"
+        private const val NOTES = "https://github.com/Knoski50/phone-link-boosted/"
         private const val FEED_SCHEMA = 1
         /** The highest `seq` taken per channel: `feedSeq.<channel>`. */
         private const val FEED_SEQ = "feedSeq."
@@ -832,7 +796,7 @@ class AppUpdater(context: Context) {
                 // A stalled connection fails soon, so the download resumes on a fresh one.
                 readTimeout = 20_000
                 instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "Nectarlink/${BuildConfig.VERSION_NAME} (Android)")
+                setRequestProperty("User-Agent", "MobSync/${BuildConfig.VERSION_NAME} (Android)")
                 setRequestProperty("Accept", "application/vnd.github+json, application/octet-stream")
                 if (from > 0) setRequestProperty("Range", "bytes=$from-")
                 if (etag != null && etag.length <= 200 && '\r' !in etag && '\n' !in etag) {

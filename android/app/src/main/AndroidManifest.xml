@@ -175,7 +175,7 @@
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"
-        android:label="NectarLink"
+        android:label="MobSync"
         android:localeConfig="@xml/locales_config"
         android:supportsRtl="true"
         android:theme="@style/Theme.Nectarlink">
@@ -577,6 +577,11 @@
         </service>
 
         <!-- Home-screen widgets (Bloom). Glance keeps the first widget's class so placed ones carry on. -->
+        <receiver android:name=".widget.TransferWidgetProvider"
+            android:exported="false" android:label="@string/mobsync_transfer_widget">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/mobsync_transfer_widget_info" />
+        </receiver>
         <receiver
             android:name=".widget.PcWidgetProvider"
             android:exported="true"

@@ -162,6 +162,8 @@ class NotificationListener : NotificationListenerService() {
                 val ranking = currentRanking
                 activeNotifications.orEmpty().mapNotNull { reader.read(it, ranking, update = true) }
             }.getOrDefault(emptyList())
+            limiter.clear()
+            sent.clear()
             sent.addAll(items.map { it.key })
             core.notificationsRefreshed(items)
         }
@@ -204,6 +206,8 @@ class NotificationListener : NotificationListenerService() {
 
         @Volatile
         private var pcActive: Boolean = false
+
+        internal fun privacyChanged() { instance?.refreshActive() }
 
         fun isPcActive(): Boolean = pcActive
 

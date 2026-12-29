@@ -68,6 +68,7 @@ abstract class BloomWidget : AppWidgetProvider() {
 object Widgets {
     private val providers: List<BloomWidget> = listOf(
         PcWidgetProvider(),
+        TransferWidgetProvider(),
         NowPlayingWidgetProvider(),
         ActionsWidgetProvider(),
         FromPcWidgetProvider(),

@@ -1,0 +1,21 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/mobsync_widget_root" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:gravity="center_vertical" android:padding="10dp"
+    android:background="@drawable/mobsync_widget_surface">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical">
+        <ImageView android:layout_width="25dp" android:layout_height="25dp" android:src="@drawable/mobsync_logo"
+            android:contentDescription="@string/app_name" />
+        <TextView android:id="@+id/mobsync_widget_name" android:layout_width="0dp" android:layout_weight="1"
+            android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end"
+            android:textColor="@android:color/system_neutral1_900" android:textSize="15sp" android:textStyle="bold" />
+        <TextView android:id="@+id/mobsync_widget_status" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:layout_marginStart="4dp" android:textSize="11sp" />
+    </LinearLayout>
+    <TextView android:id="@+id/mobsync_widget_file" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:textColor="@android:color/system_neutral1_900" android:maxLines="1" android:ellipsize="end" android:textSize="12sp" />
+    <ProgressBar android:id="@+id/mobsync_widget_progress" style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="match_parent" android:layout_height="4dp" android:progressTint="@android:color/system_accent1_600" />
+    <TextView android:id="@+id/mobsync_widget_rates" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:textColor="@android:color/system_neutral1_900" android:maxLines="1" android:textSize="11sp" />
+</LinearLayout>

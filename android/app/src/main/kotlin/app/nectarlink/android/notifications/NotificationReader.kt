@@ -55,8 +55,20 @@ internal class NotificationReader(private val context: Context) {
         update: Boolean,
         livePost: Boolean = false,
     ): Mirrored? {
+        val privacy = NotificationPrivacy.get(context)
+        if (privacy == NotificationPrivacy.Off) return null
         val n = sbn.notification
         val live = extractLive(n)
+        if (privacy != NotificationPrivacy.Full) {
+            if (!shouldMirror(sbn, live)) return null
+            return privacy.filter(Mirrored(
+                key = sbn.key, app = sbn.packageName, appName = appName(sbn.packageName),
+                title = if (privacy == NotificationPrivacy.Titles) n.extras.text(Notification.EXTRA_TITLE) else null,
+                text = null, sub = null, `when` = sbn.postTime,
+                actions = emptyList(), silent = true, icon = icon(sbn.packageName),
+                image = null, ongoing = !sbn.isClearable,
+            ))
+        }
         if (!shouldMirror(sbn, live)) return null
         val messaging = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(n)
         val content = content(n, messaging) ?: return null

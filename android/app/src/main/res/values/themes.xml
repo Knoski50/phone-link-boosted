@@ -3,6 +3,7 @@
 <resources>
     <!-- The window behind Compose; Compose draws the real theme. -->
     <style name="Theme.Nectarlink" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/mobsync_adaptive</item>
         <item name="android:windowBackground">@color/surface</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>

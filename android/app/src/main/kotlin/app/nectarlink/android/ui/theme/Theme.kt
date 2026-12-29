@@ -103,7 +103,7 @@ fun rememberReducedMotion(): Boolean {
 /** The user's look choices (see Preferences). */
 @androidx.compose.runtime.Immutable
 data class Appearance(
-    val theme: String = "graphite",
+    val theme: String = "glass",
     val mode: String = "system",
     val seed: String = Tokens.DEFAULT_SEED,
     /** Bloom/Glass takes its colors from the wallpaper (Android 12+). */
@@ -482,7 +482,7 @@ fun NectarlinkTheme(
     // The settings alone pick the color source. Artwork applies only when the user turned
     // "Media artwork color" on; with nothing playing, it falls back to the wallpaper or preset.
     val artworkSeed = if (!graphite && !hive && appearance.seed == "artwork") mediaSeedColor else null
-    val wallpaper = !graphite && !hive && appearance.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val wallpaper = appearance.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val wallpaperSeed = rememberWallpaperSeed(enabled = wallpaper && artworkSeed == null)
     val baseScheme = when {
         hive -> remember(dark, hiveAmoled, error) {
@@ -502,12 +502,23 @@ fun NectarlinkTheme(
             (if (dark) seed.dark else seed.light).toScheme(dark, error)
         }
     }
+    val highlighted = if ((graphite || hive) && wallpaper) {
+        val system = wallpaperScheme(context, dark, error, wallpaperSeed)
+        baseScheme.copy(
+            primary = system.primary, onPrimary = system.onPrimary,
+            primaryContainer = system.primaryContainer, onPrimaryContainer = system.onPrimaryContainer,
+            secondary = system.secondary, onSecondary = system.onSecondary,
+            secondaryContainer = system.secondaryContainer, onSecondaryContainer = system.onSecondaryContainer,
+            tertiary = system.tertiary, onTertiary = system.onTertiary,
+            tertiaryContainer = system.tertiaryContainer, onTertiaryContainer = system.onTertiaryContainer,
+        )
+    } else baseScheme
     val cardPalette = remember(appearance.homeCardSeed, dark) {
         homeCardColors(appearance.homeCardSeed, dark)
     }
     val combBehind = hive && backdrop
-    val targetScheme = remember(baseScheme, glass, dark, amoledActive, combBehind) {
-        val withGlass = if (glass) baseScheme.toGlassScheme(dark) else baseScheme
+    val targetScheme = remember(highlighted, glass, dark, amoledActive, combBehind) {
+        val withGlass = if (glass) highlighted.toGlassScheme(dark) else highlighted
         val withAmoled = if (amoledActive) withGlass.toAmoledScheme(glass) else withGlass
         // Screens let the comb show through; the window paints the surface under it.
         if (combBehind) withAmoled.copy(background = Color.Transparent) else withAmoled
