@@ -274,8 +274,11 @@ fn on_clipboard_changed(hwnd: HWND) {
     }
     let (clip, no_history) =
         read_limited_with_policy(Some(hwnd), true, WATCH_MAX_PNG_BYTES, WATCH_MAX_BITMAP_BYTES);
-    // An app on the user's exclusion list (#1279): never saved or sent.
-    if matches!(clip, Clip::Excluded) {
+    // Excluded or cleared content invalidates any older offline copy.
+    if matches!(clip, Clip::Excluded | Clip::Empty) {
+        if let Some(on_copy) = ON_COPY.get() {
+            on_copy(clip, false);
+        }
         return;
     }
     // A password manager's: the listener decides, by the user's choice.

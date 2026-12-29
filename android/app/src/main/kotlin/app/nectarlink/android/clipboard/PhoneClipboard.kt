@@ -333,10 +333,7 @@ object PhoneClipboard {
         lastWrittenHtml = null
         lastWrittenUri = null
         lastWrittenAtMs = android.os.SystemClock.elapsedRealtime()
-        if (app.nectarlink.android.elevated.Elevated.setClipboard(text, null, sensitive = true)) {
-            return@runCatching true
-        }
-        val clip = ClipData.newPlainText("Nectarlink", text)
+        val clip = ClipData.newPlainText("MobSync", text)
         clip.description.extras = android.os.PersistableBundle().apply {
             putBoolean("com.android.systemui.SUPPRESS_CLIPBOARD_OVERLAY", true)
             putBoolean("android.content.extra.IS_REMOTE_DEVICE", true)
@@ -360,7 +357,7 @@ object PhoneClipboard {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 mgr.clearPrimaryClip()
             } else {
-                mgr.setPrimaryClip(ClipData.newPlainText("Nectarlink", ""))
+                mgr.setPrimaryClip(ClipData.newPlainText("MobSync", ""))
             }
         }
     }
@@ -383,11 +380,10 @@ object PhoneClipboard {
             return@runCatching true
         }
         // The shell's copy can ask SystemUI not to show it; the app's can't.
-        if (app.nectarlink.android.elevated.Elevated.setClipboard(text, cleanHtml)) return@runCatching true
         val clip = if (cleanHtml != null) {
-            ClipData.newHtmlText("Nectarlink", text, cleanHtml)
+            ClipData.newHtmlText("MobSync", text, cleanHtml)
         } else {
-            ClipData.newPlainText("Nectarlink", text)
+            ClipData.newPlainText("MobSync", text)
         }
         runCatching {
             val extras = (clip.description.extras ?: android.os.PersistableBundle()).apply {
@@ -418,7 +414,7 @@ object PhoneClipboard {
         lastWrittenText = uri.toString()
         lastWrittenHtml = null
         lastWrittenAtMs = android.os.SystemClock.elapsedRealtime()
-        val clip = ClipData.newUri(context.contentResolver, "Nectarlink", uri)
+        val clip = ClipData.newUri(context.contentResolver, "MobSync", uri)
         manager(context)?.setPrimaryClip(clip) != null
     }.getOrElse {
         Log.w(TAG, "can't put an image on the clipboard: ${it.javaClass.name}")

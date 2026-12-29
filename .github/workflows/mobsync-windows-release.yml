@@ -30,7 +30,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: MobSync-Windows-x64
-          path: target/package/MobSync-0.1.8-x64-setup.exe
+          path: target/package/MobSync-0.1.10-x64-setup.exe
           if-no-files-found: error
   publish:
     needs: package
@@ -46,6 +46,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v0.1.8 MobSync-0.1.8-x64-setup.exe \
-            --target "$GITHUB_SHA" --title "MobSync v0.1.8" \
+          gh release create v0.1.10 MobSync-0.1.10-x64-setup.exe \
+            --target "$GITHUB_SHA" --title "MobSync v0.1.10" \
             --notes-file WINDOWS-RELEASE.md --latest

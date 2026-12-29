@@ -1,9 +1,5 @@
-# MobSync Android 0.1.9
+MobSync Android 0.1.10 runs the ten-minute battery fallback only when a peer is online. PC clipboard reception uses Android's supported clipboard API. Send clipboard on Android to send text to your PC. Existing wireless debugging pairings keep their original labels and do not need to be recreated.
 
-First Android ARM64 release for Android 14 and newer, based on NectarLink. Includes MobSync branding, Material You integration, a connection and transfer widget, and notification privacy set to App and title by default. Uses the upstream pairing, clipboard, transfer, and Android share paths.
+Android and POCO battery policies can defer processing when the app is suspended. The package and signing identity remain compatible with Android v0.1.9.
 
-Enable notification access only if you want notification mirroring. Android restricts clipboard access from the background. MobSync respects those restrictions. If POCO battery management interrupts a user-enabled background connection, check MobSync’s battery settings in Android.
-
-Install the signed APK and pair with MobSync on Windows. The Android updater checks the MobSync releases and verifies the APK and matching signing identity before asking Android to install it. Existing installations update in place with that identity.
-
-Independent fork based on NectarLink by the NectarLink contributors. See the repository’s LICENSE, LICENSES, and TRADEMARKS files. Corresponding source and build instructions are available from this release’s tagged source.
+MobSync is an independent fork of NectarLink. See LICENSE, LICENSES and TRADEMARKS in the corresponding release source.

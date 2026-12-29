@@ -793,10 +793,14 @@ class Core(context: Context, private val scope: CoroutineScope) : EventListener 
                 delay(48L)
                 battery.start()
                 launch {
-                    while (true) {
-                        delay(600_000L)
-                        if (_state.value.devices.any { it.online }) pushBatteryAndSignal(force = true)
-                    }
+                    _state.map { state -> state.devices.any { it.online } }
+                        .distinctUntilChanged().collectLatest { connected ->
+                            if (!connected) return@collectLatest
+                            while (true) {
+                                delay(600_000L)
+                                pushBatteryAndSignal(force = true)
+                            }
+                        }
                 }
                 // New charging limits: the PCs hear them, and what's posted is checked again (#1219).
                 launch {
@@ -2864,10 +2868,11 @@ class Core(context: Context, private val scope: CoroutineScope) : EventListener 
      * clipboard with, less PCs it's away from with "Clipboard sync only while
      * I'm near" on (#862). Sending it yourself still works.
      */
-    private fun autoClipboardTargets(): List<Device> {
+    private fun autoClipboardTargets(screenshots: Boolean = false): List<Device> {
         val current = node
         return _state.value.devices.filter {
-            it.online && app.nectarlink.android.clipboard.ClipboardPeers.shares(context, it.id) &&
+            (it.isAndroid || screenshots) && it.online &&
+                app.nectarlink.android.clipboard.ClipboardPeers.shares(context, it.id) &&
                 !(current != null && runCatching { current.proximityPausesClipboard(it.id) }.getOrDefault(false))
         }
     }
@@ -2877,7 +2882,7 @@ class Core(context: Context, private val scope: CoroutineScope) : EventListener 
 
     private fun onScreenshot(uri: Uri, takenAtMs: Long) {
         if (takenAtMs < PhoneClipboard.screenshotSyncSince(context) || !RecentPhotos.hasImageAccess(context)) return
-        val targets = autoClipboardTargets().filter { !it.isAndroid }.map { it.id }.toSet()
+        val targets = autoClipboardTargets(screenshots = true).filter { !it.isAndroid }.map { it.id }.toSet()
         if (targets.isEmpty()) return
         if (takenAtMs <= newestScreenshotAtMs.getAndAccumulate(takenAtMs, ::maxOf)) return
         fun stillAllowed() = takenAtMs == newestScreenshotAtMs.get() &&
@@ -2889,7 +2894,7 @@ class Core(context: Context, private val scope: CoroutineScope) : EventListener 
                 if (!stillAllowed()) return@withLock
                 val image = (PhoneClipboard.readImage(context, uri) as? PhoneClipboard.ImageResult.Ready)?.image ?: return@withLock
                 var sentAny = false
-                for (pc in autoClipboardTargets()) {
+                for (pc in autoClipboardTargets(screenshots = true)) {
                     if (!stillAllowed()) break
                     if (pc.id in targets) {
                         val startedAtMs = System.currentTimeMillis()

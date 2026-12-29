@@ -63,6 +63,15 @@ pub fn display_name_from_exe(exe: &str) -> String {
 /// The "Send what you copy to your phone" preference.
 static AUTO_SEND: AtomicBool = AtomicBool::new(true);
 
+struct PendingText {
+    targets: Vec<DeviceId>,
+    text: String,
+    html: Option<String>,
+    rtf: Option<String>,
+}
+
+static PENDING_TEXT: Mutex<Option<PendingText>> = Mutex::new(None);
+
 /// The "Keep clipboard history" preference.
 static HISTORY_ENABLED: AtomicBool = AtomicBool::new(true);
 
@@ -121,6 +130,9 @@ pub fn thumb_for_clip(id: &str) -> Option<String> {
 
 pub fn set_auto_send(on: bool) {
     AUTO_SEND.store(on, Ordering::Relaxed);
+    if !on {
+        drop(take_pending());
+    }
 }
 
 pub fn set_suggest_actions(on: bool) {
@@ -327,7 +339,8 @@ pub fn start() {
     // Windows reads a copy only when it will be sent (#688).
     #[cfg(windows)]
     clipboard::set_wanted(|| {
-        AUTO_SEND.load(Ordering::Relaxed) && core_host::try_host().is_some() && !receivers().is_empty()
+        AUTO_SEND.load(Ordering::Relaxed)
+            && core_host::try_host().is_some_and(|host| host.hub.read(|s| !s.devices.is_empty()))
     });
     clipboard::start(on_copy);
 }
@@ -352,6 +365,43 @@ fn receivers() -> Vec<DeviceId> {
     })
 }
 
+fn take_pending() -> Option<PendingText> {
+    PENDING_TEXT.lock().unwrap_or_else(|e| e.into_inner()).take()
+}
+
+fn flush_pending() {
+    if !AUTO_SEND.load(Ordering::Relaxed) {
+        return;
+    }
+    let Some(node) = core_host::node() else { return };
+    let online = receivers();
+    let Some((devices, text, html, rtf)) = ({
+        let mut pending = PENDING_TEXT.lock().unwrap_or_else(|e| e.into_inner());
+        pending.as_mut().and_then(|clip| {
+            let targets: Vec<_> = clip.targets.iter().copied().filter(|id| online.contains(id)).collect();
+            if targets.is_empty() {
+                return None;
+            }
+            clip.targets.retain(|id| !targets.contains(id));
+            let result = (targets, clip.text.clone(), clip.html.clone(), clip.rtf.clone());
+            if clip.targets.is_empty() {
+                *pending = None;
+            }
+            Some(result)
+        })
+    }) else { return };
+    core_host::spawn(async move {
+        let content = Content::Text { text, html, rtf };
+        for device in devices {
+            if !AUTO_SEND.load(Ordering::Relaxed) {
+                break;
+            }
+            // Require a live session so the core cannot add a second disk-backed queue.
+            let _ = content.send(&node, device, true, true).await;
+        }
+    });
+}
+
 /// The user copied text or an image on this PC.
 fn on_copy(clip: Clip, no_history: bool) {
     if !AUTO_SEND.load(Ordering::Relaxed) {
@@ -359,7 +409,19 @@ fn on_copy(clip: Clip, no_history: bool) {
     }
     let Some(node) = core_host::node() else { return };
     let devices = receivers();
+    drop(take_pending());
     if devices.is_empty() {
+        if !no_history && let Clip::Text { text, html, rtf } = clip {
+            let targets = core_host::host().hub.read(|s| s.devices.iter()
+                .filter(|d| d.info.os == "android" && !matches!(d.link, LinkState::Online { .. }))
+                .map(|d| d.id).collect::<Vec<_>>());
+            if !targets.is_empty() && AUTO_SEND.load(Ordering::Relaxed) {
+                *PENDING_TEXT.lock().unwrap_or_else(|e| e.into_inner()) = Some(PendingText {
+                    targets, text, html, rtf,
+                });
+                flush_pending();
+            }
+        }
         return;
     }
     if matches!(clip, Clip::Excluded) {
@@ -552,7 +614,20 @@ pub fn copy_received_files_to_clipboard(paths: &[std::path::PathBuf]) -> bool {
 
 /// Feedback for clipboard events.
 pub fn on_event(event: &NodeEvent) {
+    if matches!(event, NodeEvent::LinkChanged { .. } | NodeEvent::Capabilities(_)) {
+        flush_pending();
+    }
+    if let NodeEvent::DeviceRemoved(id) = event {
+        let mut pending = PENDING_TEXT.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(clip) = pending.as_mut() {
+            clip.targets.retain(|target| target != id);
+            if clip.targets.is_empty() {
+                *pending = None;
+            }
+        }
+    }
     if let NodeEvent::ClipboardReceived { device } = event {
+        drop(take_pending());
         let name =
             core_host::host().hub.read(|s| s.name_of(device)).unwrap_or_else(|| tr!("App", "your phone"));
         let suggestion = if SUGGEST_ACTIONS.load(Ordering::Relaxed) {

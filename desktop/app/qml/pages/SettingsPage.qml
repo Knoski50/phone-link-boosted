@@ -2510,7 +2510,7 @@ Item {
                             width: parent.width
                             iconPath: StrokeIcons.clipboard
                             title: qsTr("Sync clipboard")
-                            description: qsTr("Share copied text and images with your phone and paired PCs.")
+                            description: qsTr("Automatically send PC copies to paired devices. Use Send clipboard on Android to send a copy back.")
                             Toggle {
                                 label: qsTr("Sync clipboard")
                                 checked: Preferences.autoClipboard

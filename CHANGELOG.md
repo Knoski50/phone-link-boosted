@@ -1,3 +1,9 @@
+## MobSync 0.1.10
+
+- Pause the Android battery fallback timer when no peer is online.
+- Keep the latest eligible offline PC clipboard copy in memory and deliver it on reconnect. Android-to-PC text sharing remains manual.
+- Use the MobSync name for new wireless debugging pairings.
+
 ## MobSync Android 0.1.9
 
 - First ARM64 Android companion with MobSync branding, Material You, a transfer widget, and source-side notification privacy.
