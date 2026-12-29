@@ -375,21 +375,20 @@ fn flush_pending() {
     }
     let Some(node) = core_host::node() else { return };
     let online = receivers();
-    let Some((devices, text, html, rtf)) = ({
+    let (devices, text, html, rtf) = {
         let mut pending = PENDING_TEXT.lock().unwrap_or_else(|e| e.into_inner());
-        pending.as_mut().and_then(|clip| {
-            let targets: Vec<_> = clip.targets.iter().copied().filter(|id| online.contains(id)).collect();
-            if targets.is_empty() {
-                return None;
-            }
-            clip.targets.retain(|id| !targets.contains(id));
-            let result = (targets, clip.text.clone(), clip.html.clone(), clip.rtf.clone());
-            if clip.targets.is_empty() {
-                *pending = None;
-            }
-            Some(result)
-        })
-    }) else { return };
+        let Some(clip) = pending.as_mut() else { return };
+        let devices: Vec<_> = clip.targets.iter().copied().filter(|id| online.contains(id)).collect();
+        if devices.is_empty() {
+            return;
+        }
+        clip.targets.retain(|id| !devices.contains(id));
+        let result = (devices, clip.text.clone(), clip.html.clone(), clip.rtf.clone());
+        if clip.targets.is_empty() {
+            *pending = None;
+        }
+        result
+    };
     core_host::spawn(async move {
         let content = Content::Text { text, html, rtf };
         for device in devices {
