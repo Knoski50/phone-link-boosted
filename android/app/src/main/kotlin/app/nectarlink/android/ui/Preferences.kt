@@ -310,7 +310,7 @@ class Preferences(context: Context) {
         private const val WALKTHROUGH_STEP = "walkthrough_step"
         private const val WHATS_NEW_GUIDE_DISMISSED = "whats_new_guide_dismissed"
 
-        val VALID_THEMES = setOf("hive", "bloom", "graphite", "glass")
+        val VALID_THEMES = setOf("hive", "bloom", "graphite", "glass", "fluent")
         val VALID_MODES = setOf("system", "light", "dark")
 
         fun sanitizeAppearance(
@@ -325,7 +325,7 @@ class Preferences(context: Context) {
             val defaults = Appearance()
             val safeTheme = theme?.takeIf { it in VALID_THEMES } ?: defaults.theme
             val safeMode = mode?.takeIf { it in VALID_MODES } ?: defaults.mode
-            val safeSeed = seed?.takeIf { it == "artwork" || it in Tokens.bloomSeeds } ?: defaults.seed
+            val safeSeed = seed?.takeIf { it == "artwork" || it in Tokens.bloomSeeds } ?: normalizeHomeCardHex(seed) ?: defaults.seed
             return Appearance(
                 theme = safeTheme,
                 mode = safeMode,

@@ -127,6 +127,12 @@ internal fun AppearancePage(env: SettingsEnv) {
                 Swatches(appearance.seed) { name -> env.onAppearance { it.copy(dynamicColor = false, seed = name) } }
             }
         }
+        if (!wallpaper && !artwork) {
+            HomeCardColorRow(appearance.seed, title = stringResource(R.string.mobsync_custom_accent),
+                key = "app.customAccent") { value ->
+                env.onAppearance { it.copy(seed = value ?: Tokens.DEFAULT_SEED, dynamicColor = false) }
+            }
+        }
         if (bloomLike) {
             SwitchRow(
                 key = SettingRow.ARTWORK_COLOR.key,
@@ -193,6 +199,7 @@ private fun ThemeTiles(selected: String, onSelect: (String) -> Unit) {
         ),
         // Glass is a name, the same in every language.
         Triple("glass", "Glass", listOf(0xFFDCE6F2, 0xFFC6D4E6, 0xFF3D5A80)),
+        Triple("fluent", "Fluent", listOf(0xFFF7F7F7, 0xFFE5E5E5, 0xFF005FB8)),
     )
     val label = stringResource(R.string.settings_theme)
     Column(
@@ -306,13 +313,17 @@ internal fun bloomSeedLabel(seed: String?) = when (seed) {
 
 /** Home's card colour: follow the theme, a preset, or a colour of your own. */
 @Composable
-private fun SettingsCardScope.HomeCardColorRow(seed: String?, onSelect: (String?) -> Unit) {
+private fun SettingsCardScope.HomeCardColorRow(
+    seed: String?,
+    title: String = stringResource(R.string.settings_home_card_color),
+    key: String = SettingRow.HOME_CARD_COLOR.key,
+    onSelect: (String?) -> Unit,
+) {
     var picking by remember { mutableStateOf(false) }
     var custom by rememberSaveable { mutableStateOf(false) }
-    val title = stringResource(R.string.settings_home_card_color)
     val customHex = normalizeHomeCardHex(seed)
     PickRow(
-        key = SettingRow.HOME_CARD_COLOR.key,
+        key = key,
         title = title,
         value = customHex ?: stringResource(bloomSeedLabel(seed)),
         onClick = { picking = true },
@@ -533,6 +544,7 @@ internal fun HelpPage(env: SettingsEnv) {
                 else -> null
             },
         )
+        InfoRow(key = "help.upstream", title = stringResource(R.string.mobsync_upstream_credit))
         UpdateCheckRow(env.updater)
     }
     UpdateRows(env.updater, stringResource(R.string.settings_group_updates))

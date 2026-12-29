@@ -48,7 +48,7 @@ class TransferWidgetProvider : BloomWidget() {
                 Formatter.formatShortFileSize(context, up), Formatter.formatShortFileSize(context, down)))
             setViewVisibility(R.id.mobsync_widget_rates, if (transfer == null) View.GONE else View.VISIBLE)
             setViewVisibility(R.id.mobsync_widget_progress, if (transfer == null) View.GONE else View.VISIBLE)
-            setProgressBar(R.id.mobsync_widget_progress, 100, percent ?: 0, percent == null)
+            setProgressBar(R.id.mobsync_widget_progress, 100, percent ?: 0, false)
         }
     }
 

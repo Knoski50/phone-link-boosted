@@ -469,6 +469,8 @@ fun NectarlinkTheme(
     }
     val graphite = appearance.theme == "graphite"
     val glass = appearance.theme == "glass"
+    val fluent = appearance.theme == "fluent"
+    val custom = normalizeHomeCardHex(appearance.seed)?.removePrefix("#")?.toUIntOrNull(16)
     // Hive keeps its own honey: no wallpaper, artwork or phone colors.
     val hive = appearance.theme == "hive"
     val isBlackSwatch = !appearance.dynamicColor && appearance.seed == "black"
@@ -485,6 +487,16 @@ fun NectarlinkTheme(
     val wallpaper = appearance.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val wallpaperSeed = rememberWallpaperSeed(enabled = wallpaper && artworkSeed == null)
     val baseScheme = when {
+        fluent -> if (dark) darkColorScheme(
+            primary = Color(0xFF60CDFF), onPrimary = Color(0xFF00334D),
+            surface = Color(0xFF202020), background = Color(0xFF202020),
+        ) else lightColorScheme(
+            primary = Color(0xFF005FB8), onPrimary = Color.White,
+            surface = Color(0xFFF7F7F7), background = Color(0xFFF7F7F7),
+        )
+        !wallpaper && custom != null && !graphite && !hive -> remember(custom, dark, error) {
+            paletteFromSeed(custom, dark).toScheme(dark, error)
+        }
         hive -> remember(dark, hiveAmoled, error) {
             hivePalette(dark, hiveAmoled).toScheme(dark, error)
         }
@@ -502,8 +514,11 @@ fun NectarlinkTheme(
             (if (dark) seed.dark else seed.light).toScheme(dark, error)
         }
     }
-    val highlighted = if ((graphite || hive) && wallpaper) {
-        val system = wallpaperScheme(context, dark, error, wallpaperSeed)
+    val highlighted = if ((graphite || hive || fluent) && (wallpaper || custom != null)) {
+        val system = remember(context, dark, error, wallpaperSeed, wallpaper, custom) {
+            if (wallpaper) wallpaperScheme(context, dark, error, wallpaperSeed)
+            else paletteFromSeed(requireNotNull(custom), dark).toScheme(dark, error)
+        }
         baseScheme.copy(
             primary = system.primary, onPrimary = system.onPrimary,
             primaryContainer = system.primaryContainer, onPrimaryContainer = system.onPrimaryContainer,
@@ -525,6 +540,15 @@ fun NectarlinkTheme(
     }
     val reducedMotion = rememberReducedMotion()
     val powerSaver = rememberPowerSaver()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var foreground by remember(lifecycle) { mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, _ ->
+            foreground = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
 
     // System bar icons follow the app's theme, which can differ from the system's.
     val view = LocalView.current
@@ -539,7 +563,7 @@ fun NectarlinkTheme(
     }
     val assets = context.assets
     val fonts = remember(assets) { AppFonts(assets) }
-    val currentShapes = remember(graphite, glass, hive) { shapes(graphite, glass, hive) }
+    val currentShapes = remember(graphite, glass, hive, fluent) { shapes(graphite || fluent, glass, hive) }
     val currentTypography = remember(fonts, graphite) { typography(fonts, graphite) }
     CompositionLocalProvider(
         LocalAppFonts provides fonts,
@@ -568,7 +592,7 @@ fun NectarlinkTheme(
                     HiveComb(
                         dark = dark,
                         amoled = hiveAmoled,
-                        animate = appearance.combMotion && !reducedMotion && !powerSaver,
+                        animate = appearance.combMotion && foreground && !reducedMotion && !powerSaver,
                     )
                 }
                 content()

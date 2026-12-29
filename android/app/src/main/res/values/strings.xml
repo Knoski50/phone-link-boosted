@@ -2286,4 +2286,5 @@
     <string name="mobsync_transfer_rates">Sending %1$s/s · Receiving %2$s/s</string>
     <string name="mobsync_no_active_transfer">No active transfers</string>
     <string name="mobsync_upstream_credit">Based on NectarLink by the NectarLink contributors. GPL-3.0-or-later.</string>
+    <string name="mobsync_custom_accent">Custom accent color</string>
 </resources>

@@ -3,6 +3,9 @@ on:
   push:
     branches: [android-release]
   workflow_dispatch:
+concurrency:
+  group: mobsync-android-package
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
