@@ -1,0 +1,340 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! XDG autostart management (`~/.config/autostart/nectarlink.desktop`) on Linux.
+
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+};
+
+const DESKTOP_FILE_NAME: &str = "nectarlink.desktop";
+
+/// Escapes a single argument for placement inside double quotes (`"..."`) on a
+/// FreeDesktop `.desktop` `Exec=` line (`\`, `"`, `` ` ``, `$`, and literal `%`).
+pub(crate) fn escape_desktop_exec_arg(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for c in raw.chars() {
+        if c == '\n' || c == '\r' || c.is_control() {
+            continue;
+        }
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '`' => out.push_str("\\`"),
+            '$' => out.push_str("\\$"),
+            '%' => out.push_str("%%"),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+/// What a launcher should run to start this copy: the AppImage itself when
+/// running from one (`exe` is then inside a mount that changes every run),
+/// the script a package starts it through when there is one, otherwise `exe`.
+pub fn launcher(exe: &Path) -> PathBuf {
+    launcher_from(exe, std::env::var_os("APPIMAGE").map(PathBuf::from), dirs::home_dir().as_deref())
+}
+
+fn launcher_from(exe: &Path, appimage: Option<PathBuf>, home: Option<&Path>) -> PathBuf {
+    match appimage {
+        Some(path) if path.is_absolute() && path.is_file() => path,
+        _ => wrapper_for(exe, home).unwrap_or_else(|| exe.to_path_buf()),
+    }
+}
+
+/// The script the .deb, .rpm, tarball or Nix package starts `exe` through. It
+/// sets up the bundled Qt, its input methods among it, which `exe` started
+/// directly goes without. Only one that starts this very `exe`.
+fn wrapper_for(exe: &Path, home: Option<&Path>) -> Option<PathBuf> {
+    wrapper_candidates(exe, home).into_iter().find(|wrapper| starts(wrapper, exe))
+}
+
+/// Where each package puts the script for a program installed at `exe`.
+fn wrapper_candidates(exe: &Path, home: Option<&Path>) -> Vec<PathBuf> {
+    let (Some(name), Some(dir)) = (exe.file_name().and_then(|n| n.to_str()), exe.parent()) else {
+        return Vec::new();
+    };
+    let mut found = Vec::new();
+    // Nix's wrapQtAppsHook: bin/.nectarlink-desktop-wrapped behind bin/nectarlink-desktop.
+    if let Some(wrapped) = name.strip_prefix('.').and_then(|n| n.strip_suffix("-wrapped")) {
+        found.push(dir.join(wrapped));
+    }
+    let above = dir.parent();
+    let above_is = |want: &str| above.and_then(Path::file_name).is_some_and(|n| n == want);
+    match dir.file_name().and_then(|n| n.to_str()) {
+        // .deb and .rpm: /usr/lib/nectarlink/ behind /usr/bin/.
+        Some("nectarlink") if above_is("lib") => {
+            if let Some(usr) = above.and_then(Path::parent) {
+                found.push(usr.join("bin").join(name));
+            }
+        }
+        // The tarball as root: /opt/nectarlink/ behind /usr/local/bin/.
+        Some("nectarlink") if above_is("opt") => {
+            if let Some(root) = above.and_then(Path::parent) {
+                found.push(root.join("usr/local/bin").join(name));
+            }
+        }
+        // The tarball in the home folder: <data>/nectarlink-app/ behind ~/.local/bin/.
+        Some("nectarlink-app") => {
+            if let Some(home) = home {
+                found.push(home.join(".local/bin").join(name));
+            }
+        }
+        _ => {}
+    }
+    found
+}
+
+/// Whether the file at `wrapper` starts `exe`: a link to it, or a short
+/// script that names it.
+fn starts(wrapper: &Path, exe: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    const MAX_SCRIPT: u64 = 64 * 1024;
+    if let (Ok(a), Ok(b)) = (fs::canonicalize(wrapper), fs::canonicalize(exe))
+        && a == b
+    {
+        return true;
+    }
+    let Ok(meta) = fs::metadata(wrapper) else {
+        return false;
+    };
+    if !meta.is_file() || meta.len() > MAX_SCRIPT {
+        return false;
+    }
+    let Ok(script) = fs::read(wrapper) else {
+        return false;
+    };
+    let exe = exe.as_os_str().as_bytes();
+    !exe.is_empty() && script.windows(exe.len()).any(|w| w == exe)
+}
+
+/// The command line written into the autostart entry's `Exec=` line.
+pub fn command(exe: &Path) -> String {
+    format!("\"{}\" --minimized", escape_desktop_exec_arg(&exe.to_string_lossy()))
+}
+
+fn autostart_file_path_in(config_dir: &Path) -> PathBuf {
+    config_dir.join("autostart").join(DESKTOP_FILE_NAME)
+}
+
+fn autostart_file_path() -> io::Result<PathBuf> {
+    let config_dir = dirs::config_dir()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no XDG config directory"))?;
+    Ok(autostart_file_path_in(&config_dir))
+}
+
+fn render_desktop_entry(exe: &Path) -> String {
+    let cmd = command(exe);
+    format!(
+        "[Desktop Entry]\n\
+         Type=Application\n\
+         Name=NectarLink\n\
+         Comment=Link your Android phone and PC\n\
+         Exec={cmd}\n\
+         Icon=nectarlink\n\
+         Terminal=false\n\
+         Categories=Utility;Network;\n\
+         StartupNotify=false\n\
+         X-GNOME-Autostart-enabled=true\n"
+    )
+}
+
+fn set_in(config_dir: &Path, enabled: bool, exe: &Path) -> io::Result<()> {
+    let path = autostart_file_path_in(config_dir);
+    if enabled {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(path, render_desktop_entry(exe))
+    } else {
+        match fs::remove_file(path) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(e),
+        }
+    }
+}
+
+/// Adds or removes the XDG autostart `.desktop` entry for `exe`.
+pub fn set(enabled: bool, exe: &Path) -> io::Result<()> {
+    let path = autostart_file_path()?;
+    if let Some(config_dir) = path.parent().and_then(Path::parent) {
+        set_in(config_dir, enabled, &launcher(exe))
+    } else {
+        Err(io::Error::new(io::ErrorKind::NotFound, "invalid XDG autostart path"))
+    }
+}
+
+/// Alias for enabling or disabling XDG autostart for the current executable.
+pub fn set_enabled(enabled: bool) -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    set(enabled, &exe).map_err(|e| e.to_string())
+}
+
+/// Whether `exe` is installed in a standard Linux application location (rather
+/// than run directly from a `target/` build directory).
+pub fn is_installed_location(exe: &Path) -> bool {
+    if std::env::var_os("APPIMAGE").is_some() {
+        return true;
+    }
+    let s = exe.to_string_lossy();
+    if s.contains("/target/debug/") || s.contains("/target/release/") {
+        return false;
+    }
+    exe.starts_with("/usr")
+        || exe.starts_with("/opt")
+        || s.contains("/.local/share/nectarlink-app/")
+        || s.contains("/.local/bin/")
+        || dirs::data_local_dir()
+            .is_some_and(|d| exe.starts_with(&d) || exe.starts_with(d.join("nectarlink-app")))
+        || dirs::executable_dir().is_some_and(|d| exe.starts_with(d))
+        || dirs::home_dir().is_some_and(|h| {
+            exe.starts_with(h.join(".local/share/nectarlink-app"))
+                || exe.starts_with(h.join(".local/bin"))
+                || exe.starts_with(h.join(".local/share"))
+        })
+}
+
+/// Whether `exe` is installed in a standard Linux application location (rather
+/// than run directly from a `target/` build directory).
+pub fn is_installed(exe: &Path) -> bool {
+    is_installed_location(exe)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn writes_and_removes_xdg_autostart_desktop_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = Path::new("/usr/bin/nectarlink-desktop");
+
+        assert!(!is_enabled_in(dir.path()));
+        set_in(dir.path(), true, exe).unwrap();
+        assert!(is_enabled_in(dir.path()));
+
+        let desktop = fs::read_to_string(autostart_file_path_in(dir.path())).unwrap();
+        assert!(desktop.contains("Exec=\"/usr/bin/nectarlink-desktop\" --minimized"));
+
+        set_in(dir.path(), false, exe).unwrap();
+        assert!(!is_enabled_in(dir.path()));
+        // Removing again is a no-op.
+        set_in(dir.path(), false, exe).unwrap();
+    }
+
+    #[test]
+    fn detects_installed_vs_build_paths() {
+        assert!(is_installed(Path::new("/usr/bin/nectarlink-desktop")));
+        assert!(is_installed(Path::new("/usr/local/bin/nectarlink-desktop")));
+        assert!(is_installed(Path::new("/opt/nectarlink/nectarlink-desktop")));
+        assert!(is_installed_location(Path::new(
+            "/home/user/.local/share/nectarlink-app/nectarlink-desktop"
+        )));
+        assert!(is_installed_location(Path::new("/home/user/.local/bin/nectarlink-desktop")));
+        assert!(!is_installed(Path::new("/home/user/repo/target/debug/nectarlink-desktop")));
+        assert!(!is_installed(Path::new("/home/user/repo/target/release/nectarlink-desktop")));
+    }
+
+    #[test]
+    fn launchers_run_the_appimage_not_its_mount() {
+        let dir = tempfile::tempdir().unwrap();
+        let appimage = dir.path().join("Nectarlink-0.1.5-x86_64.AppImage");
+        fs::write(&appimage, b"").unwrap();
+        let mounted = Path::new("/tmp/.mount_NectarAbc123/usr/bin/nectarlink-desktop");
+        assert_eq!(launcher_from(mounted, Some(appimage.clone()), None), appimage);
+        // Not from an AppImage, or one that isn't there: the program itself.
+        let exe = Path::new("/nonexistent/usr/lib/nectarlink/nectarlink-desktop");
+        assert_eq!(launcher_from(exe, None, None), exe);
+        assert_eq!(launcher_from(exe, Some(dir.path().join("gone.AppImage")), None), exe);
+        assert_eq!(launcher_from(exe, Some(PathBuf::from("relative.AppImage")), None), exe);
+    }
+
+    /// Writes a stand-in file at `path`, with its folders.
+    fn put(path: &Path, contents: &str) {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, contents).unwrap();
+    }
+
+    /// A launcher script like the packages', starting `exe`.
+    fn script_for(exe: &Path) -> String {
+        format!("#!/usr/bin/env sh\nexport QT_IM_MODULES=\"fcitx;ibus\"\nexec {} \"$@\"\n", exe.display())
+    }
+
+    #[test]
+    fn launchers_run_the_package_script_that_starts_this_copy() {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path();
+        let home = root.join("home/user");
+        // .deb and .rpm.
+        let deb = root.join("usr/lib/nectarlink/nectarlink-desktop");
+        put(&deb, "");
+        let deb_script = root.join("usr/bin/nectarlink-desktop");
+        assert_eq!(launcher_from(&deb, None, Some(&home)), deb, "no script yet");
+        put(&deb_script, &script_for(&deb));
+        assert_eq!(launcher_from(&deb, None, Some(&home)), deb_script);
+        // The tarball as root.
+        let opt = root.join("opt/nectarlink/nectarlink-desktop");
+        put(&opt, "");
+        let opt_script = root.join("usr/local/bin/nectarlink-desktop");
+        put(&opt_script, &script_for(&opt));
+        assert_eq!(launcher_from(&opt, None, Some(&home)), opt_script);
+        // The tarball in the home folder: its script, and the link it makes without a private Qt.
+        let user = home.join(".local/share/nectarlink-app/nectarlink-desktop");
+        put(&user, "");
+        let user_script = home.join(".local/bin/nectarlink-desktop");
+        put(&user_script, &script_for(&user));
+        assert_eq!(launcher_from(&user, None, Some(&home)), user_script);
+        fs::remove_file(&user_script).unwrap();
+        std::os::unix::fs::symlink(&user, &user_script).unwrap();
+        assert_eq!(launcher_from(&user, None, Some(&home)), user_script);
+        // Nix.
+        let nix = root.join("nix/store/abc-nectarlink/bin/.nectarlink-desktop-wrapped");
+        put(&nix, "");
+        let nix_script = root.join("nix/store/abc-nectarlink/bin/nectarlink-desktop");
+        put(&nix_script, &script_for(&nix));
+        assert_eq!(launcher_from(&nix, None, Some(&home)), nix_script);
+        // An AppImage still runs as itself.
+        let appimage = root.join("Nectarlink-0.1.7-x86_64.AppImage");
+        put(&appimage, "");
+        assert_eq!(launcher_from(&deb, Some(appimage.clone()), Some(&home)), appimage);
+    }
+
+    #[test]
+    fn launchers_skip_a_script_that_starts_another_copy() {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path();
+        let deb = root.join("usr/lib/nectarlink/nectarlink-desktop");
+        put(&deb, "");
+        put(
+            &root.join("usr/bin/nectarlink-desktop"),
+            &script_for(Path::new("/somewhere/else/nectarlink-desktop")),
+        );
+        assert_eq!(launcher_from(&deb, None, None), deb);
+        // A build folder is the program itself.
+        let build = root.join("src/target/release/nectarlink-desktop");
+        put(&build, "");
+        assert_eq!(launcher_from(&build, None, None), build);
+    }
+
+    #[test]
+    fn command_escapes_desktop_entry_special_characters() {
+        let exe = Path::new("/opt/my \"quoted\" $dir`1`\\bin%20/nectarlink-desktop");
+        assert_eq!(
+            command(exe),
+            r#""/opt/my \"quoted\" \$dir\`1\`\\bin%%20/nectarlink-desktop" --minimized"#
+        );
+    }
+
+    /// Whether the autostart entry under `config_dir` is there and turned on.
+    fn is_enabled_in(config_dir: &Path) -> bool {
+        let path = autostart_file_path_in(config_dir);
+        let Ok(contents) = fs::read_to_string(path) else {
+            return false;
+        };
+        !contents.lines().any(|line| {
+            let t = line.trim();
+            t.eq_ignore_ascii_case("Hidden=true") || t.eq_ignore_ascii_case("X-GNOME-Autostart-enabled=false")
+        })
+    }
+}
