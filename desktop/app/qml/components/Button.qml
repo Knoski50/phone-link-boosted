@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
+import QtQuick.Window
 import app.nectarlink
 
 // A pill button. Variants: "fill" (primary action), "tonal", "outline",
@@ -17,6 +18,8 @@ FocusScope {
     signal clicked
 
     readonly property bool small: size === "sm"
+    readonly property bool canAnimate: visible && !Theme.reduceMotion
+        && Window.visibility !== Window.Minimized && Window.visibility !== Window.Hidden
     readonly property bool interactive: enabled && !busy
     readonly property color background: {
         // A destructive choice: filled in the error color, in every look.
@@ -92,7 +95,7 @@ FocusScope {
         color: Theme.glow
         opacity: button.interactive && (mouse.containsMouse || Theme.focusVisible(button)) ? 1 : 0
         scale: body.scale
-        Behavior on opacity { enabled: !Theme.reduceMotion; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+        Behavior on opacity { enabled: button.canAnimate; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
     }
 
     // Graphite's flat offset shadow under filled buttons.
@@ -110,14 +113,14 @@ FocusScope {
         height: parent.height
         radius: Theme.pill(height)
         color: button.background
-        Behavior on color { enabled: !Theme.reduceMotion; ColorAnimation { duration: Theme.fadeFast } }
+        Behavior on color { enabled: button.canAnimate; ColorAnimation { duration: Theme.fadeFast } }
         border.width: Theme.fluent ? (button.variant === "text" ? 0 : 1)
             : (button.variant === "outline" && !Theme.glass ? 1 : 0)
         border.color: Theme.fluent
             ? (button.variant === "fill" ? Qt.rgba(1, 1, 1, 0.08) : Theme.controlStroke)
             : (Theme.hive ? Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, Theme.dark ? 0.42 : 0.38) : Theme.outline)
         scale: mouse.pressed && button.interactive ? Theme.pressScale : 1
-        Behavior on scale { enabled: !Theme.reduceMotion; NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+        Behavior on scale { enabled: button.canAnimate; NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
 
         // Glass: optical specular rim + overhead sheen that catches more light on hover/press.
         GlassRim {
@@ -126,7 +129,7 @@ FocusScope {
             sheen: button.variant === "outline" ? 0.65 : (button.variant === "fill" || button.variant === "danger" ? 0.85 : 1.05)
             elevated: true
             strength: !button.interactive ? 0.6 : (mouse.pressed ? 1.45 : (mouse.containsMouse ? 1.30 : 0.95))
-            Behavior on strength { enabled: !Theme.reduceMotion; NumberAnimation { duration: Theme.fadeFast; easing.type: Easing.OutCubic } }
+            Behavior on strength { enabled: button.canAnimate; NumberAnimation { duration: Theme.fadeFast; easing.type: Easing.OutCubic } }
         }
 
         // Hive: honey catches the light along the top of a filled button.
@@ -159,7 +162,7 @@ FocusScope {
             radius: parent.radius
             color: button.foreground
             opacity: !button.interactive ? 0 : (mouse.pressed ? 0.14 : (mouse.containsMouse ? 0.07 : 0))
-            Behavior on opacity { enabled: !Theme.reduceMotion; NumberAnimation { duration: Theme.fadeFast } }
+            Behavior on opacity { enabled: button.canAnimate; NumberAnimation { duration: Theme.fadeFast } }
         }
 
         Row {
@@ -169,7 +172,8 @@ FocusScope {
             // Built only while busy: most buttons never spin, and a ring is
             // a Shape with two animations.
             Loader {
-                active: button.busy
+                active: button.busy && button.visible && button.Window.visibility !== Window.Minimized
+                    && button.Window.visibility !== Window.Hidden
                 visible: active
                 anchors.verticalCenter: parent.verticalCenter
                 width: 16; height: 16
@@ -215,7 +219,7 @@ FocusScope {
         id: mouse
         anchors.fill: parent
         enabled: button.interactive
-        hoverEnabled: true
+        hoverEnabled: button.interactive
         cursorShape: button.interactive ? Theme.controlCursor : Qt.ArrowCursor
         onClicked: button.clicked()
     }

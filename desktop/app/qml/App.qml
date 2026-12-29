@@ -11,6 +11,7 @@ import app.nectarlink
 QtObject {
     id: app
 
+    property bool foregroundLaunch: false
     readonly property var mainWindow: mainLoader.item
     readonly property Loader mainLoader: Loader {
         active: false
@@ -18,6 +19,10 @@ QtObject {
         onLoaded: {
             item.closeRequested.connect(app.onMainClosed)
             item.restoreAndBringToFront()
+            if (app.foregroundLaunch) {
+                app.foregroundLaunch = false
+                item.playLaunchReveal()
+            }
         }
     }
     // Plain Wayland lets no app place a window at a screen position, so without
@@ -356,6 +361,7 @@ QtObject {
         app.syncEdgeDropWindow()
         app.syncIslandWindow()
         if (!startMinimized) {
+            foregroundLaunch = true
             showMain()
         } else {
             AppController.setDockVisible(false)

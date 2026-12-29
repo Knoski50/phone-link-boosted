@@ -1967,6 +1967,10 @@ fn on_tray_event(qt: &CxxQtThread<qobject::AppController>, event: tray::TrayEven
                 core_host::spawn(async move { node.network_changed().await });
             }
         }
+        #[cfg(windows)]
+        tray::TrayEvent::AccentChanged => {
+            let _ = qt.queue(|mut object| object.as_mut().refresh_accent());
+        }
         tray::TrayEvent::AppearanceChanged => {
             let _ = qt.queue(|object| object.refresh_appearance());
         }
@@ -2583,11 +2587,18 @@ impl qobject::AppController {
         self.as_mut().refresh_localsend_state();
     }
 
+    fn refresh_accent(mut self: Pin<&mut Self>) {
+        let accent = QString::from(
+            platform::accent_colors().map(|(light, dark)| accent_json(light, dark)).unwrap_or_default(),
+        );
+        if self.system_accent() != &accent {
+            self.as_mut().set_system_accent(accent);
+        }
+    }
+
     fn refresh_appearance(mut self: Pin<&mut Self>) {
         self.as_mut().set_system_dark(platform::system_dark());
-        self.as_mut().set_system_accent(QString::from(
-            platform::accent_colors().map(|(light, dark)| accent_json(light, dark)).unwrap_or_default(),
-        ));
+        self.as_mut().refresh_accent();
         self.as_mut().set_reduce_motion(platform::reduce_motion());
         self.as_mut().set_power_saver(platform::power_saver());
         refresh_wallpaper_colors(self.qt_thread());

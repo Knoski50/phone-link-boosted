@@ -19,6 +19,22 @@ QtObject {
     // Windows' accent ({ light, dark }), or null elsewhere: Fluent then uses its own blue.
     readonly property var systemAccent: AppController.systemAccent !== ""
         ? JSON.parse(AppController.systemAccent) : null
+    readonly property bool followWindowsAccent: Qt.platform.os === "windows"
+        && (Preferences.windowsAccentMode === "windows"
+            || (Preferences.windowsAccentMode === "" && fluent))
+    readonly property bool useWindowsAccent: followWindowsAccent && systemAccent !== null
+    property bool accentMotionVisible: false
+
+    // WCAG relative luminance. Select the higher-contrast foreground for the
+    // effective shade, including custom system accents near the midpoint.
+    function accentInk(color) {
+        function linear(channel) {
+            return channel <= 0.04045 ? channel / 12.92 : Math.pow((channel + 0.055) / 1.055, 2.4)
+        }
+        const luminance = 0.2126 * linear(color.r) + 0.7152 * linear(color.g) + 0.0722 * linear(color.b)
+        return luminance > 0.179 ? "#000000" : "#ffffff"
+    }
+
     readonly property bool dark: Preferences.colorMode === "dark"
                                  || (Preferences.colorMode === "system" && AppController.systemDark)
     readonly property bool amoled: dark && Preferences.amoled && !fluent && !hive
@@ -139,8 +155,12 @@ QtObject {
     readonly property var status: graphite || hive || fluent ? palette : Tokens.data.themes.bloom.status[dark ? "dark" : "light"]
 
     // ---- Color roles ----
-    readonly property color primary: fluent && systemAccent ? systemAccent[dark ? "dark" : "light"] : palette.primary
-    readonly property color primaryContent: palette.onPrimary
+    property color primary: useWindowsAccent ? systemAccent[dark ? "dark" : "light"] : palette.primary
+    Behavior on primary {
+        enabled: theme.accentMotionVisible && !theme.reduceMotion && theme.followWindowsAccent
+        ColorAnimation { duration: 230; easing.type: Easing.OutCubic }
+    }
+    readonly property color primaryContent: useWindowsAccent ? accentInk(primary) : palette.onPrimary
     // The accent as the dark variant draws it, for surfaces that stay dark
     // in light mode (the Island's pill): the light variant's deep accent
     // barely shows on near-black.
@@ -149,15 +169,21 @@ QtObject {
         : (graphite
             ? Tokens.data.themes.graphite.variants.slate
             : (fluent ? Tokens.data.themes.fluent.variants.dark : seedColors.dark))
-    readonly property color primaryOnDark: fluent && systemAccent ? systemAccent.dark : darkPalette.primary
-    readonly property color primaryContentOnDark: darkPalette.onPrimary
+    property color primaryOnDark: useWindowsAccent ? systemAccent.dark : darkPalette.primary
+    Behavior on primaryOnDark {
+        enabled: theme.accentMotionVisible && !theme.reduceMotion && theme.followWindowsAccent
+        ColorAnimation { duration: 230; easing.type: Easing.OutCubic }
+    }
+    readonly property color primaryContentOnDark: useWindowsAccent ? accentInk(primaryOnDark) : darkPalette.onPrimary
     // Fluent: a light wash of the accent, so it follows the system accent too.
-    readonly property color primaryContainer: fluent
+    readonly property color primaryContainer: fluent || useWindowsAccent
         ? Qt.tint(palette.surfaceContainer, Qt.rgba(primary.r, primary.g, primary.b, dark ? 0.18 : 0.12))
         : palette.primaryContainer
-    readonly property color primaryContainerContent: fluent ? palette.onSurface : palette.onPrimaryContainer
-    readonly property color secondaryContainer: palette.secondaryContainer
-    readonly property color secondaryContainerContent: palette.onSecondaryContainer
+    readonly property color primaryContainerContent: fluent || useWindowsAccent ? palette.onSurface : palette.onPrimaryContainer
+    readonly property color secondaryContainer: useWindowsAccent
+        ? Qt.tint(palette.surfaceContainer, Qt.rgba(primary.r, primary.g, primary.b, 0.10))
+        : palette.secondaryContainer
+    readonly property color secondaryContainerContent: useWindowsAccent ? palette.onSurface : palette.onSecondaryContainer
     readonly property color surface: amoled ? "#000000" : palette.surface
     readonly property color surfaceLow: amoled ? "#050507" : palette.surfaceContainerLow
     readonly property color surfaceContainerLow: amoled ? "#050507" : palette.surfaceContainerLow

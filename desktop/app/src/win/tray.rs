@@ -58,7 +58,7 @@ use windows::{
                 SW_RESTORE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SendMessageW, SetForegroundWindow,
                 SetTimer, SetWindowLongW, SetWindowPos, ShowWindow, TPM_BOTTOMALIGN, TPM_RETURNCMD,
                 TPM_RIGHTBUTTON, TrackPopupMenuEx, WINDOW_EX_STYLE, WINEVENT_OUTOFCONTEXT,
-                WINEVENT_SKIPOWNPROCESS, WM_APP, WM_CONTEXTMENU, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_HOTKEY,
+                WINEVENT_SKIPOWNPROCESS, WM_APP, WM_CONTEXTMENU, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_DWMCOLORIZATIONCOLORCHANGED, WM_HOTKEY,
                 WM_LBUTTONDBLCLK, WM_MBUTTONDBLCLK, WM_MBUTTONUP, WM_MOUSEMOVE, WM_NULL, WM_POWERBROADCAST,
                 WM_SETTINGCHANGE, WM_TIMER, WM_WTSSESSION_CHANGE, WNDCLASSEXW, WS_EX_NOACTIVATE,
                 WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
@@ -105,6 +105,7 @@ pub enum TrayEvent {
     /// Dark mode, the accent color, the wallpaper or the animation setting
     /// changed.
     AppearanceChanged,
+    AccentChanged,
 }
 
 /// Tray icon rectangle, its monitor bounds, work area, and scale factor.
@@ -1587,6 +1588,10 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
                 crate::pc_battery::wake();
             }
             LRESULT(1)
+        }
+        WM_DWMCOLORIZATIONCOLORCHANGED => {
+            emit(TrayEvent::AccentChanged);
+            LRESULT(0)
         }
         WM_SETTINGCHANGE => {
             // SAFETY: for WM_SETTINGCHANGE, lParam is null or a valid

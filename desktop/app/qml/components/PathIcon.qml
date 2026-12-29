@@ -27,7 +27,9 @@ Item {
         width: icon.pixelSize
         height: icon.pixelSize
         visible: icon.appMark
-        source: "qrc:/branding/mobsync.png"
+        source: icon.appMark ? "qrc:/branding/mobsync.png" : ""
+        sourceSize: Qt.size(192, 192)
+        smooth: true
         fillMode: Image.PreserveAspectFit
         mipmap: true
     }

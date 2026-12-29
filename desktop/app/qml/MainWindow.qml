@@ -570,6 +570,52 @@ NativeWindow {
         Behavior on color { ColorAnimation { duration: Theme.fadeNormal } }
     }
 
+    readonly property bool animationsVisible: visible && visibility !== Window.Minimized
+        && visibility !== Window.Hidden
+
+    function playLaunchReveal() {
+        if (Theme.reduceMotion || Qt.platform.os !== "windows")
+            return
+        launchReveal.active = true
+    }
+
+    Loader {
+        id: launchReveal
+        anchors.fill: parent
+        z: 10000
+        active: false
+        sourceComponent: Rectangle {
+            id: reveal
+            color: window.windowSurface
+            PathIcon {
+                id: launchLogo
+                anchors.centerIn: parent
+                size: 92
+                path: Icons.mark
+                opacity: 0
+                scale: 0.90
+            }
+            SequentialAnimation {
+                running: true
+                ParallelAnimation {
+                    NumberAnimation { target: launchLogo; property: "opacity"; to: 1; duration: 190; easing.type: Easing.OutCubic }
+                    NumberAnimation { target: launchLogo; property: "scale"; to: 1; duration: 300; easing.type: Easing.OutCubic }
+                }
+                ParallelAnimation {
+                    NumberAnimation { target: reveal; property: "opacity"; to: 0; duration: 400; easing.type: Easing.InOutCubic }
+                    NumberAnimation { target: launchLogo; property: "scale"; to: 1.06; duration: 400; easing.type: Easing.OutCubic }
+                }
+                onFinished: Qt.callLater(() => launchReveal.active = false)
+            }
+        }
+    }
+    Binding {
+        target: Theme
+        property: "accentMotionVisible"
+        value: window.animationsVisible
+    }
+    onAnimationsVisibleChanged: if (!animationsVisible) launchReveal.active = false
+
     // Hive: the living comb behind everything, growing from the logo. It
     // holds its frame while the window isn't in front or is minimized.
     HiveBackdrop {
@@ -631,7 +677,7 @@ NativeWindow {
         // mesh subtle so it tints the glass optically without fogging the live blur.
         Loader {
             anchors.fill: parent
-            active: artworkAmbient.visible && !Theme.softwareRendering
+            active: artworkAmbient.visible && window.animationsVisible && !Theme.softwareRendering
             opacity: window.micaVisible
                 ? (Theme.amoled ? 0.14 : (Theme.dark ? 0.22 : 0.18))
                 : (Theme.amoled ? 0.45 : 0.72)
@@ -856,20 +902,16 @@ NativeWindow {
         color: "transparent"
         property string hoveredNav: ""
 
-        Rectangle {
+        Item {
             id: mark
             anchors.horizontalCenter: parent.horizontalCenter
             // Centered on the top bar, level with the page title and the window buttons.
             y: (Theme.topBarHeight - height) / 2
             width: 38; height: 38
-            radius: Theme.radiusSm
-            color: Theme.graphite ? Theme.surfaceContent : Theme.primary
             PathIcon {
                 anchors.centerIn: parent
-                size: 22
+                size: 36
                 path: Icons.mark
-                largePath: Icons.markLarge
-                color: Theme.graphite ? Theme.surface : Theme.primaryContent
             }
         }
         Column {

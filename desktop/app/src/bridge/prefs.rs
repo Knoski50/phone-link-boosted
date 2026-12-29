@@ -40,6 +40,7 @@ pub mod qobject {
         /// Bloom colors: "wallpaper", or a preset: "honey", "sage", "lavender"
         /// or "ocean".
         #[qproperty(QString, seed)]
+        #[qproperty(QString, windows_accent_mode)]
         /// "system", "light" or "dark".
         #[qproperty(QString, color_mode)]
         /// Pure #000000 OLED black surfaces in dark mode.
@@ -738,6 +739,7 @@ pub mod qobject {
 pub struct PreferencesRust {
     theme: QString,
     seed: QString,
+    windows_accent_mode: QString,
     color_mode: QString,
     amoled: bool,
     backdrop: bool,
@@ -940,6 +942,7 @@ impl cxx_qt::Initialize for qobject::Preferences {
         settings.apply_runtime();
         self.as_mut().set_theme(QString::from(settings.theme.name()));
         self.as_mut().set_seed(QString::from(&settings.seed));
+        self.as_mut().set_windows_accent_mode(QString::from(&settings.windows_accent_mode));
         self.as_mut().set_color_mode(QString::from(match settings.color_mode {
             ColorMode::System => "system",
             ColorMode::Light => "light",
@@ -1192,6 +1195,7 @@ impl cxx_qt::Initialize for qobject::Preferences {
             })
             .release();
         self.as_mut().on_seed_changed(|p| p.save()).release();
+        self.as_mut().on_windows_accent_mode_changed(|p| p.save()).release();
         self.as_mut().on_color_mode_changed(|p| p.save()).release();
         self.as_mut().on_amoled_changed(|p| p.save()).release();
         self.as_mut().on_backdrop_changed(|p| p.save()).release();
@@ -2766,6 +2770,7 @@ impl qobject::Preferences {
         Settings {
             theme: Theme::parse(&String::from(&p.theme)),
             seed: String::from(&p.seed),
+            windows_accent_mode: String::from(&p.windows_accent_mode),
             color_mode: match String::from(&p.color_mode).as_str() {
                 "light" => ColorMode::Light,
                 "dark" => ColorMode::Dark,

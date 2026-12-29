@@ -1878,6 +1878,7 @@ pub struct Settings {
     /// e.g. "honey" (see docs/design/tokens.json).
     #[serde(alias = "accent")]
     pub seed: String,
+    pub windows_accent_mode: String,
     #[serde(alias = "color_mode")]
     pub color_mode: ColorMode,
     /// Pure #000000 OLED black surfaces when in dark mode.
@@ -2534,6 +2535,7 @@ impl Default for Settings {
         Settings {
             theme: Theme::default(),
             seed: "wallpaper".into(),
+            windows_accent_mode: String::new(),
             color_mode: ColorMode::default(),
             amoled: false,
             backdrop: true,

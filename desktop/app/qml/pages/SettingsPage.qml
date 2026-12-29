@@ -4151,7 +4151,22 @@ Item {
                                 onPicked: (value) => Preferences.textRendering = value
                             }
                         }
-                        // Hive's colors are fixed, and Fluent follows Windows' accent: no seed to pick.
+                        Divider { width: parent.width; visible: windowsAccentRow.visible }
+                        ListRow {
+                            id: windowsAccentRow
+                            width: parent.width
+                            visible: Qt.platform.os === "windows"
+                            iconPath: Icons.colorDrop
+                            lightIcon: true
+                            title: qsTr("Follow Windows accent color")
+                            description: qsTr("Use the Windows accent for controls and highlights. Your manual color stays saved.")
+                            Toggle {
+                                label: windowsAccentRow.title
+                                checked: Theme.followWindowsAccent
+                                onToggled: (on) => Preferences.windowsAccentMode = on ? "windows" : "manual"
+                            }
+                        }
+                        // Fixed themes still use their own palette when following Windows is off.
                         Divider { width: parent.width; visible: !Theme.graphite && !Theme.hive && !Theme.fluent }
                         ListRow {
                             id: colorRow

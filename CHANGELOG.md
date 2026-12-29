@@ -1,3 +1,9 @@
+## MobSync 0.1.8
+
+- Show the transparent MobSync logo and a short foreground startup reveal.
+- Add a Windows accent option and preserve manual color settings.
+- Share a size-limited logo texture and suspend hidden button spinners and the minimized glass layer.
+
 ## MobSync 0.1.7
 
 - Adopted NectarLink v0.1.7 as the Qt Quick foundation and applied MobSync Windows branding.
