@@ -4,7 +4,7 @@ ManifestDPIAware true
 SetCompressor /SOLID lzma
 
 !ifndef VERSION
-  !define VERSION "0.1.5"
+  !define VERSION "0.1.6"
 !endif
 !ifndef APP_EXE
   !error "Define APP_EXE with the path to the built MobSync.exe."

@@ -8,7 +8,9 @@ mod updater;
 
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use slint::ComponentHandle;
-use std::{cell::RefCell, ffi::OsStr, os::windows::ffi::OsStrExt, ptr, sync::mpsc};
+use std::{
+    cell::RefCell, ffi::OsStr, os::windows::ffi::OsStrExt, ptr, rc::Rc, sync::mpsc, time::Duration,
+};
 use windows_sys::Win32::{
     Foundation::*,
     System::{DataExchange::*, LibraryLoader::*, Threading::*},
@@ -118,19 +120,6 @@ pub fn run() {
                 return;
             }
         };
-        let native = match desktop
-            .window()
-            .window_handle()
-            .window_handle()
-            .map(|handle| handle.as_raw())
-        {
-            Ok(RawWindowHandle::Win32(handle)) => handle.hwnd.get() as HWND,
-            _ => {
-                CloseHandle(mutex);
-                alert("MobSync could not get its Windows window handle.");
-                return;
-            }
-        };
         let instance = GetModuleHandleW(ptr::null());
         let resource = 1_usize as *const u16;
         let icon = LoadImageW(instance, resource, IMAGE_ICON, 256, 256, LR_SHARED) as HICON;
@@ -142,13 +131,6 @@ pub fn run() {
             GetSystemMetrics(SM_CYSMICON),
             LR_SHARED,
         ) as HICON;
-        SendMessageW(native, WM_SETICON, ICON_BIG as usize, icon as LPARAM);
-        SendMessageW(
-            native,
-            WM_SETICON,
-            ICON_SMALL as usize,
-            small_icon as LPARAM,
-        );
         let mut class: WNDCLASSEXW = std::mem::zeroed();
         class.cbSize = std::mem::size_of::<WNDCLASSEXW>() as u32;
         class.lpfnWndProc = Some(controller_proc);
@@ -186,59 +168,97 @@ pub fn run() {
             slint::CloseRequestResponse::KeepWindowShown
         });
         let desktop_ref = desktop.as_weak();
-        let state = Box::new(RefCell::new(ui::App::new(
+        let state = Rc::new(RefCell::new(ui::App::new(
             controller, desktop, icon, small_icon, root, config,
         )));
-        SetWindowLongPtrW(
-            controller,
-            GWLP_USERDATA,
-            (&*state as *const RefCell<ui::App>) as isize,
-        );
-        windows_sys::Win32::UI::Shell::SetWindowSubclass(
-            native,
-            Some(chrome_proc),
-            1,
-            controller as usize,
-        );
-        // Winit owns the real window. Keep sizing and Snap styles on the captionless frame.
-        let style = GetWindowLongW(native, GWL_STYLE) as u32;
-        SetWindowLongW(
-            native,
-            GWL_STYLE,
-            (style | WS_CAPTION | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU)
-                as i32,
-        );
-        frame::apply(native, state.borrow().is_dark());
-        SetWindowPos(
-            native,
-            ptr::null_mut(),
-            0,
-            0,
-            0,
-            0,
-            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
-        );
-        // MobSync already has a Windows file drop target with a bounded path queue.
-        windows_sys::Win32::System::Ole::RevokeDragDrop(native);
-        let tray = state.borrow_mut().initialize(native, !background);
-        if background && start_minimized {
-            if tray {
-                if let Some(ui) = desktop_ref.upgrade() {
-                    let _ = ui.hide();
+        SetWindowLongPtrW(controller, GWLP_USERDATA, Rc::as_ptr(&state) as isize);
+        let tray = state.borrow_mut().initialize(!background);
+        let attachment = Rc::new(slint::Timer::default());
+        let pending = Rc::downgrade(&attachment);
+        let app = Rc::downgrade(&state);
+        // Winit can defer creating its native window until the event loop is running.
+        attachment.start(
+            slint::TimerMode::Repeated,
+            Duration::from_millis(50),
+            move || {
+                let (Some(desktop), Some(app), Some(timer)) =
+                    (desktop_ref.upgrade(), app.upgrade(), pending.upgrade())
+                else {
+                    return;
+                };
+                let handle = desktop.window().window_handle();
+                let Ok(handle) = handle.window_handle() else {
+                    return;
+                };
+                let RawWindowHandle::Win32(handle) = handle.as_raw() else {
+                    return;
+                };
+                let native = handle.hwnd.get() as HWND;
+                timer.stop();
+                let dark = app.borrow().is_dark();
+                configure_native(native, controller, icon, small_icon, dark);
+                app.borrow_mut().attach_native(native);
+                if background && start_minimized {
+                    if tray {
+                        let _ = desktop.hide();
+                    } else {
+                        ShowWindow(native, SW_SHOWMINNOACTIVE);
+                    }
                 }
-            } else {
-                ShowWindow(native, SW_SHOWMINNOACTIVE);
-            }
-        }
+            },
+        );
         if let Err(error) = slint::run_event_loop_until_quit() {
             alert(&format!("MobSync closed its UI. {error}"));
         }
-        windows_sys::Win32::UI::Shell::RemoveWindowSubclass(native, Some(chrome_proc), 1);
+        attachment.stop();
+        let native = state.borrow().native_hwnd();
+        if !native.is_null() {
+            RemoveWindowSubclass(native, Some(chrome_proc), 1);
+        }
         SetWindowLongPtrW(controller, GWLP_USERDATA, 0);
         drop(state);
         DestroyWindow(controller);
         CloseHandle(mutex);
     }
+}
+
+unsafe fn configure_native(
+    native: HWND,
+    controller: HWND,
+    icon: HICON,
+    small_icon: HICON,
+    dark: bool,
+) {
+    SendMessageW(native, WM_SETICON, ICON_BIG as usize, icon as LPARAM);
+    SendMessageW(
+        native,
+        WM_SETICON,
+        ICON_SMALL as usize,
+        small_icon as LPARAM,
+    );
+    windows_sys::Win32::UI::Shell::SetWindowSubclass(
+        native,
+        Some(chrome_proc),
+        1,
+        controller as usize,
+    );
+    // Winit owns the real window. Keep sizing and Snap styles on the captionless frame.
+    let style = GetWindowLongW(native, GWL_STYLE) as u32;
+    SetWindowLongW(
+        native,
+        GWL_STYLE,
+        (style | WS_CAPTION | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU) as i32,
+    );
+    frame::apply(native, dark);
+    SetWindowPos(
+        native,
+        ptr::null_mut(),
+        0,
+        0,
+        0,
+        0,
+        SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+    );
 }
 
 unsafe extern "system" fn chrome_proc(

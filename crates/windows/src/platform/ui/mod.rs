@@ -215,8 +215,7 @@ impl App {
         }
     }
 
-    pub unsafe fn initialize(&mut self, native: HWND, foreground: bool) -> bool {
-        self.native = native;
+    pub unsafe fn initialize(&mut self, foreground: bool) -> bool {
         if foreground && self.motion_enabled() {
             self.ui.set_splash(true);
         }
@@ -225,14 +224,24 @@ impl App {
         let tray = self.tray.add();
         self.sync_clipboard();
         self.sync_discovery();
-        self.drop_registered = drop_target::register(native, self.hwnd);
-        if !self.drop_registered {
-            DragAcceptFiles(native, 1);
-        }
         SetTimer(self.hwnd, 1, 5_000, None);
         SetTimer(self.hwnd, 2, 24 * 60 * 60 * 1_000, None);
         self.refresh();
         tray
+    }
+
+    pub fn native_hwnd(&self) -> HWND {
+        self.native
+    }
+
+    pub unsafe fn attach_native(&mut self, native: HWND) {
+        self.native = native;
+        // Replace Winit's drop target with MobSync's bounded file path queue.
+        windows_sys::Win32::System::Ole::RevokeDragDrop(native);
+        self.drop_registered = drop_target::register(native, self.hwnd);
+        if !self.drop_registered {
+            DragAcceptFiles(native, 1);
+        }
     }
 
     fn sync_clipboard(&mut self) {
@@ -303,6 +312,9 @@ impl App {
 
     unsafe fn show(&self) {
         let _ = self.ui.show();
+        if self.native.is_null() {
+            return;
+        }
         if IsIconic(self.native) != 0 {
             ShowWindow(self.native, SW_RESTORE);
         }
@@ -468,14 +480,19 @@ impl App {
         }
         let mut point: POINT = std::mem::zeroed();
         GetCursorPos(&mut point);
-        SetForegroundWindow(self.native);
+        let owner = if self.native.is_null() {
+            self.hwnd
+        } else {
+            self.native
+        };
+        SetForegroundWindow(owner);
         let id = TrackPopupMenu(
             menu,
             TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY,
             point.x,
             point.y,
             0,
-            self.native,
+            owner,
             ptr::null(),
         );
         DestroyMenu(menu);
@@ -540,10 +557,10 @@ impl App {
                     self.set(|config| config.downloads = path);
                 }
             }
-            CAP_MIN => {
+            CAP_MIN if !self.native.is_null() => {
                 PostMessageW(self.native, WM_SYSCOMMAND, SC_MINIMIZE as usize, 0);
             }
-            CAP_MAX => {
+            CAP_MAX if !self.native.is_null() => {
                 let action = if IsZoomed(self.native) != 0 {
                     SC_RESTORE
                 } else {

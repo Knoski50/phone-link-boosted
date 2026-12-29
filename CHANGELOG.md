@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.6
+
+- Fixed startup when Slint creates the Windows window after the event loop starts. Native integrations now wait for the window handle.
+
 ## 0.1.5
 
 - Migrated the desktop interface to Slint while preserving MobSync’s layout, branding and Windows services.
