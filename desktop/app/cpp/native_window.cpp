@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "native_window.h"
 #include "app_helpers.h"
+#include "startup_splash.h"
 
 #include <QtGui/QImage>
 #include <QtGui/QPlatformSurfaceEvent>
@@ -455,6 +456,23 @@ private:
 #endif
 
 } // namespace
+
+bool NativeWindow::coverStartup(const QColor &surface)
+{
+#ifdef _WIN32
+    return cover_startup_window(*this, surface);
+#else
+    Q_UNUSED(surface);
+    return false;
+#endif
+}
+
+void NativeWindow::startupRendered()
+{
+#ifdef _WIN32
+    startup_window_rendered();
+#endif
+}
 
 NativeWindow::NativeWindow(QWindow *parent)
     : QQuickWindow(parent)

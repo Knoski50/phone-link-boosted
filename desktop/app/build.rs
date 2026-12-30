@@ -779,6 +779,7 @@ fn main() {
     builder
         .cpp_files([
             "cpp/app_helpers.cpp",
+            "cpp/startup_splash.cpp",
             "cpp/input_region.h",
             "cpp/input_region.cpp",
             "cpp/native_window.h",
@@ -840,6 +841,7 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         println!("cargo:rustc-link-lib=dwmapi");
         println!("cargo:rustc-link-lib=gdi32");
+        println!("cargo:rustc-link-lib=msimg32");
         println!("cargo:rustc-link-lib=ole32");
         println!("cargo:rustc-link-lib=shell32");
         println!("cargo:rustc-link-lib=user32");
@@ -901,6 +903,8 @@ fn main() {
     }
     println!("cargo:rerun-if-changed=cpp/app_helpers.h");
     println!("cargo:rerun-if-changed=cpp/app_helpers.cpp");
+    println!("cargo:rerun-if-changed=cpp/startup_splash.cpp");
+    println!("cargo:rerun-if-changed=cpp/startup_splash.h");
     println!("cargo:rerun-if-changed=cpp/frame_stats.h");
     println!("cargo:rerun-if-changed=cpp/input_region.h");
     println!("cargo:rerun-if-changed=cpp/input_region.cpp");

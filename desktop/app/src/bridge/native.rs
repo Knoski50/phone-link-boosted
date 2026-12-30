@@ -53,6 +53,11 @@ pub mod ffi {
         fn qml_problem_count() -> i32;
         fn add_app_icon_image(size: i32, rgba: &[u8]);
         fn apply_app_icon();
+        include!("startup_splash.h");
+        #[cfg(windows)]
+        fn start_startup_splash(width: i32, height: i32, dark: bool, animate: bool);
+        #[cfg(windows)]
+        fn stop_startup_splash();
         fn keep_running_without_windows();
         /// Qt logical work area for the given Shelf rectangle (primary if it is empty).
         fn shelf_work_area(x: i32, y: i32, width: i32, height: i32) -> Vec<i32>;
@@ -98,6 +103,8 @@ pub mod ffi {
         /// Records the active QML engine so `trim_memory_caches` can run GC and
         /// clear component caches.
         fn register_qml_app_engine(engine: Pin<&mut QQmlApplicationEngine>);
+        #[cfg(windows)]
+        fn qml_app_loaded(engine: &QQmlApplicationEngine) -> bool;
         /// Starts a native OS drag-and-drop operation for a local file or text.
         fn start_external_drag(file_path: &str, text_fallback: &str) -> bool;
         /// Whether this OS build supports excluding NectarLink windows from screen capture.

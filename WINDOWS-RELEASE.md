@@ -1,5 +1,5 @@
-MobSync 0.1.11 updates the tray branding, GitHub links and installer QR, and starts the startup animation at the first presented frame. Individual Android app windows use their display provider for input and confirmed display dimensions when resized.
+MobSync 0.1.12 is a Windows startup hotfix. The 700 ms logo animation runs in a native splash window on its own event loop while MobSync initializes. The splash holds the logo if initialization runs long and fades away after the main window draws.
 
-Install this release manually once to switch from the previous Windows update trust keys to MobSync's own keys. Use the existing MobSync Qt installation directory to keep settings and pairings.
+MobSync v0.1.11 can install this release through the signed stable feed. Earlier versions still require a one-time manual installation to adopt the MobSync update key. The installer retains MobSync settings and pairings.
 
-The installer ships with upstream license and attribution notices.
+The installer includes upstream license and attribution notices.

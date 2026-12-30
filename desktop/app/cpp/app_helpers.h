@@ -81,6 +81,7 @@ void trim_memory_caches();
 // component caches when windows are unloaded.
 void register_qml_engine(QQmlEngine *engine);
 void register_qml_app_engine(QQmlApplicationEngine &engine);
+bool qml_app_loaded(const QQmlApplicationEngine &engine);
 
 // Starts an OS-level drag-and-drop operation for a local file or text fallback
 // so items dragged out of the Shelf can be dropped into Explorer or any app.

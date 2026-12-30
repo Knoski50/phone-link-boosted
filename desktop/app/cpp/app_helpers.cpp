@@ -252,6 +252,11 @@ void register_qml_engine(QQmlEngine *engine)
     }
 }
 
+bool qml_app_loaded(const QQmlApplicationEngine &engine)
+{
+    return !engine.rootObjects().isEmpty();
+}
+
 void register_qml_app_engine(QQmlApplicationEngine &engine)
 {
     qmlEngineRef() = &engine;

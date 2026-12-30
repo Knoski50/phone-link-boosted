@@ -8,7 +8,6 @@ import app.nectarlink
 // is paired it shows the welcome (pairing) screen instead.
 NativeWindow {
     id: window
-    color: launchReveal.active ? window.windowSurface : "transparent"
     // Right-to-left languages (Arabic) mirror the whole window.
     LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
     LayoutMirroring.childrenInherit: true
@@ -356,7 +355,7 @@ NativeWindow {
 
     // Note: On Wayland compositors, client-side global window coordinates (x, y) read as 0
     // and setting them is a no-op; only window dimensions, target screen, and maximized state take effect.
-    function restoreAndBringToFront() {
+    function restoreAndBringToFront(startup) {
         restoringGeometry = true
         const savedScreen = findScreen(Preferences.windowScreen)
         const targetScreen = savedScreen ? savedScreen : primaryScreen()
@@ -399,6 +398,7 @@ NativeWindow {
         x = sx + normalX
         y = sy + normalY
 
+        if (startup) startupCovered = coverStartup(windowSurface)
         bringToFront()
         // Again once shown: a size set before the first show comes out
         // taller by the title bar on Windows. This is also the size
@@ -409,6 +409,7 @@ NativeWindow {
         y = sy + normalY
         if (Preferences.windowMaximized)
             showMaximized()
+        if (startupCovered) coverStartup(windowSurface)
         restoreCompleteTimer.restart()
     }
 
@@ -479,7 +480,7 @@ NativeWindow {
     // Which themes want it is Theme.backdropWanted. Windows 10 has no
     // backdrop: the window stays opaque there.
     readonly property bool wantBackdrop: Qt.platform.os === "windows" && systemBackdropSupported
-        && Theme.backdropWanted && !launchReveal.active
+        && Theme.backdropWanted
     property bool micaApplied: false
     property bool micaVisible: false
     backdrop: micaApplied
@@ -574,56 +575,20 @@ NativeWindow {
     readonly property bool animationsVisible: visible && visibility !== Window.Minimized
         && visibility !== Window.Hidden
 
-    function playLaunchReveal() {
-        if (Theme.reduceMotion || Qt.platform.os !== "windows")
-            return
-        launchReveal.active = true
-    }
-
-    Loader {
-        id: launchReveal
-        anchors.fill: parent
-        z: 10000
-        active: false
-        sourceComponent: Rectangle {
-            id: reveal
-            color: window.windowSurface
-            PathIcon {
-                id: launchLogo
-                anchors.centerIn: parent
-                size: 92
-                path: Icons.mark
-                opacity: 0
-                scale: 0.90
-            }
-            Connections {
-                target: launchMotion.running || reveal.started ? null : window
-                function onFrameSwapped() {
-                    reveal.started = true
-                    launchMotion.start()
-                }
-            }
-            property bool started: false
-            SequentialAnimation {
-                id: launchMotion
-                ParallelAnimation {
-                    NumberAnimation { target: launchLogo; property: "opacity"; to: 1; duration: 190; easing.type: Easing.OutCubic }
-                    NumberAnimation { target: launchLogo; property: "scale"; to: 1; duration: 300; easing.type: Easing.OutCubic }
-                }
-                ParallelAnimation {
-                    NumberAnimation { target: reveal; property: "opacity"; to: 0; duration: 400; easing.type: Easing.InOutCubic }
-                    NumberAnimation { target: launchLogo; property: "scale"; to: 1.06; duration: 400; easing.type: Easing.OutCubic }
-                }
-                onFinished: Qt.callLater(() => launchReveal.active = false)
-            }
+    property bool startupCovered: false
+    Connections {
+        target: window.startupCovered ? window : null
+        function onFrameSwapped() {
+            window.startupCovered = false
+            Qt.callLater(() => window.startupRendered())
         }
     }
+
     Binding {
         target: Theme
         property: "accentMotionVisible"
         value: window.animationsVisible
     }
-    onAnimationsVisibleChanged: if (!animationsVisible) launchReveal.active = false
 
     // Hive: the living comb behind everything, growing from the logo. It
     // holds its frame while the window isn't in front or is minimized.

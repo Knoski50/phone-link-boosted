@@ -1,3 +1,7 @@
+## MobSync Windows 0.1.12
+
+- Run the startup animation in a native window on its own event loop. Keep the splash visible until the main window presents a frame.
+
 ## MobSync 0.1.11
 
 - Updated Windows tray branding, installer QR and GitHub links.

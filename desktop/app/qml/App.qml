@@ -18,11 +18,17 @@ QtObject {
         source: "qrc:/qt/qml/app/nectarlink/qml/MainWindow.qml"
         onLoaded: {
             item.closeRequested.connect(app.onMainClosed)
-            if (app.foregroundLaunch) {
-                app.foregroundLaunch = false
-                item.playLaunchReveal()
-            }
-            item.restoreAndBringToFront()
+            const startup = app.foregroundLaunch
+            app.foregroundLaunch = false
+            // Complete synchronous QML construction and enter the UI event loop
+            // before showing the main HWND under the native splash.
+            if (startup && Qt.platform.os === "windows")
+                Qt.callLater(() => {
+                    if (app.mainWindow)
+                        app.mainWindow.restoreAndBringToFront(true)
+                })
+            else
+                item.restoreAndBringToFront()
         }
     }
     // Plain Wayland lets no app place a window at a screen position, so without

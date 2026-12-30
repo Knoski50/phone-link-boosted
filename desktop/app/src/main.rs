@@ -1106,6 +1106,31 @@ fn main() -> ExitCode {
         }
     };
 
+    // Core startup does synchronous I/O before Qt enters its event loop. Give
+    // the splash its own native event loop before running that work.
+    let startup_settings = settings::Settings::load(&data_dir);
+    #[cfg(windows)]
+    struct StartupSplash;
+    #[cfg(windows)]
+    impl Drop for StartupSplash {
+        fn drop(&mut self) { bridge::native::ffi::stop_startup_splash(); }
+    }
+    #[cfg(windows)]
+    let _splash = (!options.minimized && request == Request::Show && !options.ui_check).then(|| {
+        let dark = match startup_settings.color_mode {
+            settings::ColorMode::System => platform::system_dark(),
+            settings::ColorMode::Dark => true,
+            settings::ColorMode::Light => false,
+        };
+        bridge::native::ffi::start_startup_splash(
+            i32::try_from(startup_settings.window_width).unwrap_or(1120),
+            i32::try_from(startup_settings.window_height).unwrap_or(740),
+            dark,
+            !platform::reduce_motion(),
+        );
+        StartupSplash
+    });
+
     // Only the copy that runs marks the run: a second one would overwrite it.
     note_previous_run(&data_dir.join("diag"));
     // Before any window: toasts and the taskbar both go by this ID.
@@ -1127,7 +1152,6 @@ fn main() -> ExitCode {
     phone_install::init(&data_dir);
     // Before the core starts: USB debugging is read once, and any leftover
     // photo thumbnails from the last run go while Clear on disconnect is on (#802).
-    let startup_settings = settings::Settings::load(&data_dir);
     settings::set_usb_debugging(startup_settings.usb_debugging);
     settings::set_clear_photo_thumbnails_on_disconnect(startup_settings.clear_photo_thumbnails_on_disconnect);
     if startup_settings.clear_photo_thumbnails_on_disconnect {
@@ -1342,6 +1366,12 @@ fn main() -> ExitCode {
     if let Some(mut engine) = engine.as_mut() {
         bridge::native::ffi::register_qml_app_engine(engine.as_mut());
         engine.load(&QUrl::from("qrc:/qt/qml/app/nectarlink/qml/App.qml"));
+        #[cfg(windows)]
+        if !bridge::native::ffi::qml_app_loaded(&engine) {
+            bridge::native::ffi::stop_startup_splash();
+            tracing::error!("MobSync QML root failed to load");
+            return ExitCode::FAILURE;
+        }
     }
     // Requests left while no instance was running, then this launch's own.
     for waiting in launch::drain(&data_dir) {

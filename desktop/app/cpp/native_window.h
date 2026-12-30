@@ -81,6 +81,8 @@ public:
     // Shows, restores and focuses the window, even when another app is in
     // front (the caller must have the right to take the foreground).
     Q_INVOKABLE void bringToFront();
+    Q_INVOKABLE bool coverStartup(const QColor &surface);
+    Q_INVOKABLE void startupRendered();
     // Flashes the taskbar button until the window is activated.
     Q_INVOKABLE void flash();
     // Releases scene-graph/D3D resources, destroys the native HWND, and
