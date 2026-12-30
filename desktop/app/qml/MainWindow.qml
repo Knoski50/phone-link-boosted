@@ -8,6 +8,7 @@ import app.nectarlink
 // is paired it shows the welcome (pairing) screen instead.
 NativeWindow {
     id: window
+    color: launchReveal.active ? window.windowSurface : "transparent"
     // Right-to-left languages (Arabic) mirror the whole window.
     LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
     LayoutMirroring.childrenInherit: true
@@ -478,7 +479,7 @@ NativeWindow {
     // Which themes want it is Theme.backdropWanted. Windows 10 has no
     // backdrop: the window stays opaque there.
     readonly property bool wantBackdrop: Qt.platform.os === "windows" && systemBackdropSupported
-        && Theme.backdropWanted
+        && Theme.backdropWanted && !launchReveal.active
     property bool micaApplied: false
     property bool micaVisible: false
     backdrop: micaApplied
@@ -595,8 +596,16 @@ NativeWindow {
                 opacity: 0
                 scale: 0.90
             }
+            Connections {
+                target: launchMotion.running || reveal.started ? null : window
+                function onFrameSwapped() {
+                    reveal.started = true
+                    launchMotion.start()
+                }
+            }
+            property bool started: false
             SequentialAnimation {
-                running: true
+                id: launchMotion
                 ParallelAnimation {
                     NumberAnimation { target: launchLogo; property: "opacity"; to: 1; duration: 190; easing.type: Easing.OutCubic }
                     NumberAnimation { target: launchLogo; property: "scale"; to: 1; duration: 300; easing.type: Easing.OutCubic }

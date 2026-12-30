@@ -18,11 +18,11 @@ QtObject {
         source: "qrc:/qt/qml/app/nectarlink/qml/MainWindow.qml"
         onLoaded: {
             item.closeRequested.connect(app.onMainClosed)
-            item.restoreAndBringToFront()
             if (app.foregroundLaunch) {
                 app.foregroundLaunch = false
                 item.playLaunchReveal()
             }
+            item.restoreAndBringToFront()
         }
     }
     // Plain Wayland lets no app place a window at a screen position, so without

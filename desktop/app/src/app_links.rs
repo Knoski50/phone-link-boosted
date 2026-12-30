@@ -17,8 +17,8 @@ fn the_links_are_pinned() {
         ("discord", "https://nectarlink.org/discord"),
         ("x", "https://x.com/thtbee_"),
         ("donate", "https://buymeacoffee.com/thtbee_"),
-        ("repo", "https://github.com/thtbee/nectarlink"),
-        ("releases", "https://github.com/thtbee/nectarlink/releases"),
+        ("repo", "https://github.com/Knoski50/phone-link-boosted"),
+        ("releases", "https://github.com/Knoski50/phone-link-boosted/releases"),
     ] {
         let line = format!("readonly property string {key}: \"{url}\"");
         assert!(LINKS.contains(&line), "{key} must be {url}");

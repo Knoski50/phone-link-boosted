@@ -1684,8 +1684,8 @@ object Elevated {
      * The PC's input on display [display] (an app window's, [w] × [h]
      * pixels), or the screen when null.
      */
-    fun handleOn(display: Int?, w: Float, h: Float, event: MirrorInputEvent): Boolean {
-        val client = activeService(NectarlinkServiceContract.CAP_INPUT_INJECTION)
+    fun handleOn(display: Int?, w: Float, h: Float, event: MirrorInputEvent, serviceDisplay: Boolean? = null): Boolean {
+        val client = if (serviceDisplay == false) null else activeService(NectarlinkServiceContract.CAP_INPUT_INJECTION)
         if (client != null) {
             if (Thread.currentThread() === offMainThread) {
                 return handleOnWithService(client, display, w, h, event)
@@ -1693,6 +1693,7 @@ object Elevated {
             offMain.execute { handleOnWithService(client, display, w, h, event) }
             return true
         }
+        if (serviceDisplay == true) return false
         val writer = input ?: return false
         val to = display?.let { "@$it " }.orEmpty()
         val line = to + when (event) {

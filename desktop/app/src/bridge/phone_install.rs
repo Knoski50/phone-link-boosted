@@ -227,7 +227,7 @@ fn problem_json(problem: &Problem) -> Value {
         Problem::Newer => (
             "newer",
             tr!("PhoneInstall", "The phone already has a newer version"),
-            tr!("PhoneInstall", "There's nothing to install. Open NectarLink on the phone to pair it."),
+            tr!("PhoneInstall", "There's nothing to install. Open MobSync on the phone to pair it."),
             "",
         ),
         Problem::NoSpace => (

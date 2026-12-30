@@ -426,14 +426,14 @@ object PhoneClipboard {
      * immediately paste it into chat or email apps, while recording the URI to suppress
      * clipboard echo back to the PC.
      */
-    fun setFileUri(context: Context, uri: Uri, label: String = "NectarLink file"): Boolean = runCatching {
+    fun setFileUri(context: Context, uri: Uri, label: String = "MobSync file"): Boolean = runCatching {
         appContext = context.applicationContext
         lastWrittenUri = uri
         lastWrittenText = uri.toString()
         lastWrittenHtml = null
         lastWrittenAtMs = android.os.SystemClock.elapsedRealtime()
         val mgr = manager(context) ?: return false
-        val clip = ClipData.newUri(context.contentResolver, label.ifBlank { "NectarLink file" }, uri)
+        val clip = ClipData.newUri(context.contentResolver, label.ifBlank { "MobSync file" }, uri)
         mgr.setPrimaryClip(clip)
         true
     }.getOrElse {
@@ -442,7 +442,7 @@ object PhoneClipboard {
     }
 
     /** Overload using the cached application [Context] when available. */
-    fun setFileUri(uri: Uri, label: String = "NectarLink file"): Boolean {
+    fun setFileUri(uri: Uri, label: String = "MobSync file"): Boolean {
         val ctx = appContext ?: return false
         return setFileUri(ctx, uri, label)
     }

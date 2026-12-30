@@ -1,5 +1,5 @@
-MobSync Android 0.1.10 runs the ten-minute battery fallback only when a peer is online. PC clipboard reception uses Android's supported clipboard API. Send clipboard on Android to send text to your PC. Existing wireless debugging pairings keep their original labels and do not need to be recreated.
+MobSync Android 0.1.11 routes app streaming input through the provider that created the virtual display and uses the last confirmed display dimensions for touch and scroll coordinates. It updates in-app links to the MobSync repository and retains previous pairing and clipboard behavior.
 
-Android and POCO battery policies can defer processing when the app is suspended. The package and signing identity remain compatible with Android v0.1.9.
+This ARM64 release updates v0.1.10 on Android 14 or newer with the same signing identity. Individual app input should be checked on the phone. Existing wireless debugging pairings remain usable.
 
 MobSync is an independent fork of NectarLink. See LICENSE, LICENSES and TRADEMARKS in the corresponding release source.

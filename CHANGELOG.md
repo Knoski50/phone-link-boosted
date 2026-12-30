@@ -1,3 +1,10 @@
+## MobSync 0.1.11
+
+- Updated Windows tray branding, installer QR and GitHub links.
+- Started the foreground launch animation at the first presented frame.
+- Routed app-window input through the virtual display provider and confirmed frame geometry.
+- Added MobSync public keys for signed Windows updates. Older builds need a manual install once.
+
 ## MobSync 0.1.10
 
 - Pause the Android battery fallback timer when no peer is online.

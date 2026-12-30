@@ -59,6 +59,8 @@ class AppWindows(
 ) {
     private val context = context.applicationContext
 
+    private data class DisplayGeometry(val id: Int, val width: Int, val height: Int)
+
     private class Window(
         val pc: String,
         val session: UInt,
@@ -72,7 +74,8 @@ class AppWindows(
     ) {
         /** The PC's zoom, in percent of [dpi]. */
         @Volatile var zoom: Int = 100
-        @Volatile var display: Int = -1
+        @Volatile var geometry: DisplayGeometry? = null
+        val display: Int get() = geometry?.id ?: -1
         /** Whether a picture has gone to the PC yet. */
         @Volatile var shown = false
         /** Why the window ended, when the phone says so rather than its helper. */
@@ -159,9 +162,7 @@ class AppWindows(
                     AppDisplay.KIND_CONFIG -> {
                         val fields = java.nio.ByteBuffer.wrap(data)
                         val (w, h) = fields.int to fields.int
-                        window.width = w
-                        window.height = h
-                        window.display = fields.int
+                        window.geometry = DisplayGeometry(fields.int, w, h)
                         stream.send(VideoPacketKind.CONFIG, 0u, mirrorConfig(w.toUInt(), h.toUInt(), window.session))
                     }
                     AppDisplay.KIND_KEYFRAME -> {
@@ -288,8 +289,12 @@ class AppWindows(
     /** The PC's mouse and keyboard on a window. */
     fun input(pc: String, session: UInt, event: MirrorInputEvent) {
         val window = windows[pc to session] ?: return
-        if (window.display < 0) return
-        Elevated.handleOn(window.display, window.width.toFloat(), window.height.toFloat(), event)
+        val geometry = window.geometry ?: return
+        if (geometry.id <= 0 || geometry.width <= 0 || geometry.height <= 0) return
+        Elevated.handleOn(
+            geometry.id, geometry.width.toFloat(), geometry.height.toFloat(), event,
+            serviceDisplay = window.socket is app.nectarlink.android.elevated.BinderDisplayStream,
+        )
     }
 
     /** The phone's screen, in pixels. */
