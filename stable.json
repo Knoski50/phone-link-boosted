@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "channel": "stable",
+  "version": "0.1.11",
+  "name": "MobSync v0.1.11",
+  "published": "2026-12-30T06:13:10Z",
+  "notes": "https://github.com/Knoski50/phone-link-boosted/releases/tag/v0.1.11",
+  "files": [
+    {
+      "name": "MobSync-0.1.11-x64-setup.exe",
+      "url": "https://github.com/Knoski50/phone-link-boosted/releases/download/v0.1.11/MobSync-0.1.11-x64-setup.exe",
+      "sha256": "a200a5b464d706e3db25d0b89b463d14ab40f3274168ffb4e63a4a2b766489a5",
+      "size": 34807180
+    }
+  ],
+  "seq": 1798611326,
+  "signed_at": 1798611326
+}
