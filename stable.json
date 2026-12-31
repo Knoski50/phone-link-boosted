@@ -1,18 +1,18 @@
 {
   "schema": 1,
   "channel": "stable",
-  "version": "0.1.13",
-  "name": "MobSync v0.1.13",
-  "published": "2026-12-31T07:59:49Z",
-  "notes": "https://github.com/Knoski50/phone-link-boosted/releases/tag/v0.1.13",
+  "version": "0.1.14",
+  "name": "MobSync v0.1.14",
+  "published": "2026-12-31T22:09:40Z",
+  "notes": "https://github.com/Knoski50/phone-link-boosted/releases/tag/v0.1.14",
   "files": [
     {
-      "name": "MobSync-0.1.13-x64-setup.exe",
-      "url": "https://github.com/Knoski50/phone-link-boosted/releases/download/v0.1.13/MobSync-0.1.13-x64-setup.exe",
-      "sha256": "08945d633868a90a6137d60901bcd9a9b1be21fbed97d42d553072b15a97e502",
-      "size": 34776271
+      "name": "MobSync-0.1.14-x64-setup.exe",
+      "url": "https://github.com/Knoski50/phone-link-boosted/releases/download/v0.1.14/MobSync-0.1.14-x64-setup.exe",
+      "sha256": "1f9891720c6208a40b7f3d65bf79b45090823e125b68953de2767c88c03dac33",
+      "size": 34857944
     }
   ],
-  "seq": 1798705937,
-  "signed_at": 1798705937
+  "seq": 1798755066,
+  "signed_at": 1798755066
 }
