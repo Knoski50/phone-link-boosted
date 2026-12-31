@@ -1367,7 +1367,7 @@ fn main() -> ExitCode {
     let mut engine = QQmlApplicationEngine::new();
     if let Some(mut engine) = engine.as_mut() {
         bridge::native::ffi::register_qml_app_engine(engine.as_mut());
-        engine.load(&QUrl::from("qrc:/qt/qml/app/nectarlink/qml/App.qml"));
+        engine.as_mut().load(&QUrl::from("qrc:/qt/qml/app/nectarlink/qml/App.qml"));
         #[cfg(windows)]
         if !bridge::native::ffi::qml_app_loaded(&engine) {
             bridge::native::ffi::stop_startup_splash();
