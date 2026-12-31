@@ -33,3 +33,11 @@ jobs:
         run: |
           gh release upload android-v0.1.14 signed-package/MobSync-0.1.14-android-arm64.apk
           gh release edit android-v0.1.14 --draft=false --latest=false
+  attach-feed:
+    if: github.event.head_commit.message == 'Attach published Windows feed'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload v0.1.14 stable.sig.json
