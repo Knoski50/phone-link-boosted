@@ -1,0 +1,35 @@
+name: Transfer MobSync Android package
+on:
+  push:
+    branches: [android-artifact-v014]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  export:
+    if: github.event.head_commit.message == 'Export the compiled Android package'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/download-artifact@v4
+        with:
+          name: MobSync-Android-ARM64-for-signing
+          run-id: 53041999938
+          github-token: ${{ github.token }}
+          path: unsigned-package
+      - run: |
+          git config user.name github-actions
+          git config user.email github-actions@github.com
+          git add -f unsigned-package
+          git commit -m "Transfer the aligned Android package"
+          git push
+  publish:
+    if: github.event.head_commit.message == 'Publish signed Android APK'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload android-v0.1.14 signed-package/MobSync-0.1.14-android-arm64.apk
+          gh release edit android-v0.1.14 --draft=false --latest=false
