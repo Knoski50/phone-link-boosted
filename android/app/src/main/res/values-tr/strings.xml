@@ -1838,8 +1838,6 @@
     <string name="community_invite_text">MobSync’i yapan ve kullananlarla sorular, fikirler ve erken sürümler.</string>
     <string name="community_invite_join">Discord’a katıl</string>
     <string name="community_invite_later">Şimdi değil</string>
-    <string name="settings_daily_count_title">Günlük sayım gönder</string>
-    <string name="settings_daily_count_body">Günde bir kez: uygulama sürümü, platform ve model, her özelliğin kaç kez çalıştığı ya da başarısız olduğu ve yalnızca kurulumları saymak için oluşturulan rastgele bir kimlik. Kişisel bir şey yok.</string>
     <string name="deck_confirm_restart_title">%1$s yeniden başlatılsın mı?</string>
     <string name="deck_confirm_shut_down_title">%1$s kapatılsın mı?</string>
     <string name="deck_confirm_power_text">Kaydedilmemiş işi olan uygulamalar bunu hâlâ durdurabilir.</string>
@@ -2237,7 +2235,6 @@
     <string name="settings_sum_only_while_open">Yalnızca açıkken bağlanır</string>
     <string name="settings_sum_unplug_at">%%%1$d\'de çıkar</string>
     <string name="settings_sum_timeline">Timeline: %1$s</string>
-    <string name="settings_sum_daily_count">Günlük sayım açık</string>
     <plurals name="settings_needs_you">
         <item quantity="one">%1$d şey sizi bekliyor</item>
         <item quantity="other">%1$d şey sizi bekliyor</item>

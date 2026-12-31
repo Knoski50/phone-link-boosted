@@ -364,11 +364,11 @@ BEGIN
   BEGIN
     BLOCK "040904B0"
     BEGIN
-      VALUE "CompanyName", "The NectarLink contributors"
+      VALUE "CompanyName", "MobSync"
       VALUE "FileDescription", "MobSync"
       VALUE "FileVersion", "{version}"
       VALUE "InternalName", "nectarlink-desktop"
-      VALUE "LegalCopyright", "GPL-3.0-or-later"
+      VALUE "LegalCopyright", "Copyright The NectarLink contributors; GPL-3.0-or-later"
       VALUE "OriginalFilename", "nectarlink-desktop.exe"
       VALUE "ProductName", "MobSync"
       VALUE "ProductVersion", "{version}"

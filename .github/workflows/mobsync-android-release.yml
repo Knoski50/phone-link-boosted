@@ -1,7 +1,8 @@
 name: MobSync Android ARM64 package
 on:
   push:
-    branches: [android-release]
+    branches: [main, android-release]
+    paths: [android/app/version.properties]
   workflow_dispatch:
 concurrency:
   group: mobsync-android-package

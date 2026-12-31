@@ -2,12 +2,13 @@ name: MobSync Windows release
 on:
   workflow_dispatch:
   push:
-    branches: [nectarlink-foundation]
+    branches: [main, nectarlink-foundation]
+    paths: [.github/workflows/mobsync-windows-release.yml]
 permissions:
   contents: read
 jobs:
   package:
-    runs-on: windows-2022
+    runs-on: windows-latest
     timeout-minutes: 95
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -31,7 +32,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: MobSync-Windows-x64
-          path: target/package/MobSync-0.1.12-x64-setup.exe
+          path: target/package/MobSync-0.1.13-x64-setup.exe
           if-no-files-found: error
   publish:
     needs: package
@@ -47,16 +48,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v0.1.12 MobSync-0.1.12-x64-setup.exe \
-            --target "$GITHUB_SHA" --title "MobSync v0.1.12" \
+          gh release create v0.1.13 MobSync-0.1.13-x64-setup.exe \
+            --target "$GITHUB_SHA" --title "MobSync v0.1.13" \
             --notes-file WINDOWS-RELEASE.md --latest
       - name: Generate installer update metadata
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          sha256sum MobSync-0.1.12-x64-setup.exe > SHA256SUMS.txt
-          python3 .github/scripts/write-feed.py --sums SHA256SUMS.txt stable v0.1.12 "MobSync v0.1.12" stable.json
-          gh release upload v0.1.12 SHA256SUMS.txt
+          sha256sum MobSync-0.1.13-x64-setup.exe > SHA256SUMS.txt
+          python3 .github/scripts/write-feed.py --sums SHA256SUMS.txt stable v0.1.13 "MobSync v0.1.13" stable.json
+          gh release upload v0.1.13 SHA256SUMS.txt
       - name: Enable configured update signing
         id: update-signing
         env:
@@ -76,5 +77,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           bash .github/scripts/sign-feed.sh seal "$GITHUB_WORKSPACE" stable.json stable.sig.json
-          gh release upload v0.1.12 stable.sig.json
+          gh release upload v0.1.13 stable.sig.json
           bash .github/scripts/publish-feed.sh stable stable.json stable.sig.json

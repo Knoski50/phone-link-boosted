@@ -651,7 +651,6 @@ private fun settingsHomeModel(env: SettingsEnv, needs: List<NeedsYou>, off: Int,
     }
     val systemName = remember { app.nectarlink.android.core.systemDeviceName(context) }
     val ownName = remember(renamed) { app.nectarlink.android.ui.Preferences.ownName(context) }.ifBlank { systemName }
-    val dailyCount = remember(refresh) { app.nectarlink.android.diag.Reports.dailyCountOn(context) }
     val level = powerLevel(env.elevatedRunning, env.assistOn)
     val inputs = SummaryInputs(
         level = level,
@@ -677,7 +676,6 @@ private fun settingsHomeModel(env: SettingsEnv, needs: List<NeedsYou>, off: Int,
         mode = modeLabel(env.appearance.mode),
         language = language,
         timeline = timelineLabel(state.timelineRetentionDays),
-        dailyCount = dailyCount,
         version = BuildConfig.VERSION_NAME,
     )
     return SettingsHomeModel(

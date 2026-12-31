@@ -1,5 +1,3 @@
-MobSync 0.1.12 is a Windows startup hotfix. The 700 ms logo animation runs in a native splash window on its own event loop while MobSync initializes. The splash holds the logo if initialization runs long and fades away after the main window draws.
+MobSync 0.1.13 removes inherited daily usage reporting and updates Windows executable and installer branding. The installer renames legacy firewall rules only when their program path matches the installed MobSync executable. Existing rules keep their permissions. This build also carries the independent startup splash from the unpublished v0.1.12 hotfix.
 
-MobSync v0.1.11 can install this release through the signed stable feed. Earlier versions still require a one-time manual installation to adopt the MobSync update key. The installer retains MobSync settings and pairings.
-
-The installer includes upstream license and attribution notices.
+MobSync v0.1.11 and newer trust the MobSync signed update feed. The installer retains settings and pairings and includes upstream license notices.

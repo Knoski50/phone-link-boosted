@@ -1640,8 +1640,6 @@
     <string name="community_invite_text">Questions, idées et versions en avant-première, avec celles et ceux qui créent et utilisent MobSync.</string>
     <string name="community_invite_join">Rejoindre Discord</string>
     <string name="community_invite_later">Pas maintenant</string>
-    <string name="settings_daily_count_title">Envoyer un comptage quotidien</string>
-    <string name="settings_daily_count_body">Une fois par jour : la version de l\'appli, la plateforme et le modèle, la fréquence de réussite ou d\'échec de chaque fonction, et un identifiant aléatoire servant uniquement à compter les installations. Rien de personnel.</string>
     <string name="deck_confirm_restart_title">Redémarrer %1$s ?</string>
     <string name="deck_confirm_shut_down_title">Éteindre %1$s ?</string>
     <string name="deck_confirm_power_text">Les applis ayant du travail non enregistré peuvent encore l\'empêcher.</string>
@@ -2033,7 +2031,6 @@
     <string name="settings_sum_only_while_open">Connecté uniquement ouvert</string>
     <string name="settings_sum_unplug_at">Débrancher à %1$d%%</string>
     <string name="settings_sum_timeline">Timeline %1$s</string>
-    <string name="settings_sum_daily_count">Comptage quotidien activé</string>
     <plurals name="app_windows_title">
         <item quantity="one">%1$d application est ouverte dans une fenêtre sur un PC</item>
         <item quantity="many">%1$d applications sont ouvertes dans des fenêtres sur un PC</item>

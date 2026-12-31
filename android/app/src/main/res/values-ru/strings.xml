@@ -1712,8 +1712,6 @@
     <string name="community_invite_text">Вопросы, идеи и ранние сборки вместе с теми, кто делает MobSync и пользуется им.</string>
     <string name="community_invite_join">Войти в Discord</string>
     <string name="community_invite_later">Не сейчас</string>
-    <string name="settings_daily_count_title">Отправлять ежедневный счётчик</string>
-    <string name="settings_daily_count_body">Раз в день: версия приложения, платформа и модель, сколько раз каждая функция сработала или нет, и случайный ID, созданный только для подсчёта установок. Без личных данных.</string>
     <string name="deck_confirm_restart_title">Перезагрузить %1$s?</string>
     <string name="deck_confirm_shut_down_title">Выключить %1$s?</string>
     <string name="deck_confirm_power_text">Приложения с несохранённой работой ещё могут это остановить.</string>
@@ -2111,7 +2109,6 @@
     <string name="settings_sum_only_while_open">Подключается, только пока открыто</string>
     <string name="settings_sum_unplug_at">Отключить на %1$d%%</string>
     <string name="settings_sum_timeline">Timeline: %1$s</string>
-    <string name="settings_sum_daily_count">Ежедневный подсчёт вкл.</string>
     <plurals name="settings_needs_you">
         <item quantity="one">%1$d пункт требует внимания</item>
         <item quantity="few">%1$d пункта требуют внимания</item>

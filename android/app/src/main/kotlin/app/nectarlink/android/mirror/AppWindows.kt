@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package app.nectarlink.android.mirror
 
+import app.nectarlink.android.notifications.ActivityNotificationGroup
 import android.app.KeyguardManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -365,6 +366,7 @@ class AppWindows(
         val manager = NotificationManagerCompat.from(context)
         if (windows.isEmpty()) {
             manager.cancel(NOTIFICATION_ID)
+            ActivityNotificationGroup.update(context, MirrorService.CHANNEL, "apps", null)
             return
         }
         val allowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
@@ -376,11 +378,11 @@ class AppWindows(
             context, 0, Intent(context, CloseReceiver::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
+        val title = context.resources.getQuantityString(R.plurals.app_windows_title, windows.size, windows.size)
         val notification = NotificationCompat.Builder(context, MirrorService.CHANNEL)
+            .setGroup(ActivityNotificationGroup.KEY)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(
-                context.resources.getQuantityString(R.plurals.app_windows_title, windows.size, windows.size),
-            )
+            .setContentTitle(title)
             .setContentText(
                 context.getString(R.string.app_windows_text, pcs.joinToString().ifEmpty { context.getString(R.string.your_pc) }),
             )
@@ -391,6 +393,7 @@ class AppWindows(
             .build()
         try {
             manager.notify(NOTIFICATION_ID, notification)
+            ActivityNotificationGroup.update(context, MirrorService.CHANNEL, "apps", title)
         } catch (e: SecurityException) {
             Log.i(TAG, "can't say the app windows are open", e)
         }

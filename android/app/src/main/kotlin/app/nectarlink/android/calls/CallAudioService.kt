@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package app.nectarlink.android.calls
 
+import app.nectarlink.android.notifications.ActivityNotificationGroup
 import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
@@ -259,6 +260,7 @@ class CallAudioService : Service() {
         call?.let { runCatching { it.socket.close() } }
         if (last) {
             CallEarpiece.end(this)
+            ActivityNotificationGroup.update(this, CHANNEL, "audio", null)
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
@@ -274,13 +276,15 @@ class CallAudioService : Service() {
             Intent(this, CallAudioService::class.java).setAction(ACTION_BACK),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
+        val title = getString(R.string.call_audio_notification_title, pcName)
+        ActivityNotificationGroup.update(this, CHANNEL, "audio", title)
         return NotificationCompat.Builder(this, CHANNEL)
+            .setGroup(ActivityNotificationGroup.KEY)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(getString(R.string.call_audio_notification_title, pcName))
+            .setContentTitle(title)
             .setContentText(getString(R.string.call_audio_notification_text))
             .setOngoing(true)
-            // Pops up once (the channel makes no sound), then stays while the sound is on the PC.
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setSilent(true)
             .setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .addAction(0, getString(R.string.call_audio_back), back)

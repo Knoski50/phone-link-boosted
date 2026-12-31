@@ -1861,8 +1861,6 @@
     <string name="community_invite_text">Questions, ideas and early builds, with the people who make and use MobSync.</string>
     <string name="community_invite_join">Join Discord</string>
     <string name="community_invite_later">Not now</string>
-    <string name="settings_daily_count_title">Send a daily count</string>
-    <string name="settings_daily_count_body">Once a day: the app\'s version, the platform and model, how often each feature worked or failed, and a random ID made only for counting installs. Nothing personal.</string>
     <string name="deck_confirm_restart_title">Restart %1$s?</string>
     <string name="deck_confirm_shut_down_title">Shut down %1$s?</string>
     <string name="deck_confirm_power_text">Apps on it with unsaved work can still stop it.</string>
@@ -2257,7 +2255,6 @@
     <string name="settings_sum_only_while_open">Connects only while open</string>
     <string name="settings_sum_unplug_at">Unplug at %1$d%%</string>
     <string name="settings_sum_timeline">Timeline %1$s</string>
-    <string name="settings_sum_daily_count">Daily count on</string>
     <plurals name="settings_needs_you">
         <item quantity="one">%1$d thing needs you</item>
         <item quantity="other">%1$d things need you</item>
@@ -2287,4 +2284,5 @@
     <string name="mobsync_no_active_transfer">No active transfers</string>
     <string name="mobsync_upstream_credit">Based on NectarLink by the NectarLink contributors. GPL-3.0-or-later.</string>
     <string name="mobsync_custom_accent">Custom accent color</string>
+    <string name="mobsync_notification_transfers">File transfers</string>
 </resources>

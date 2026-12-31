@@ -1669,8 +1669,6 @@
     <string name="community_invite_text">أسئلة وأفكار وإصدارات مبكرة، مع من يصنعون MobSync ويستخدمونه.</string>
     <string name="community_invite_join">انضم إلى Discord</string>
     <string name="community_invite_later">ليس الآن</string>
-    <string name="settings_daily_count_title">إرسال إحصاء يومي</string>
-    <string name="settings_daily_count_body">مرة واحدة يوميًا: إصدار التطبيق والنظام الأساسي والطراز، وعدد مرات نجاح كل ميزة أو فشلها، ومعرّف عشوائي يُنشأ فقط لإحصاء عمليات التثبيت. لا شيء شخصي.</string>
     <string name="deck_confirm_restart_title">هل تريد إعادة تشغيل %1$s؟</string>
     <string name="deck_confirm_shut_down_title">هل تريد إيقاف تشغيل %1$s؟</string>
     <string name="deck_confirm_power_text">لا يزال بإمكان التطبيقات المفتوحة عليه التي تحتوي على عمل غير محفوظ أن توقف العملية.</string>
@@ -2120,7 +2118,6 @@
     <string name="settings_sum_only_while_open">يتصل فقط وهو مفتوح</string>
     <string name="settings_sum_unplug_at">افصل الشاحن عند %1$d%%</string>
     <string name="settings_sum_timeline">\u200FTimeline: %1$s</string>
-    <string name="settings_sum_daily_count">العدّ اليومي يعمل</string>
     <plurals name="settings_needs_you">
         <item quantity="zero">لا شيء يحتاج إليك</item>
         <item quantity="one">شيء واحد يحتاج إليك</item>

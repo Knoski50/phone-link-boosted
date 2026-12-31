@@ -1765,8 +1765,6 @@
     <string name="community_invite_text">Câu hỏi, ý tưởng và bản dựng sớm, cùng những người làm và dùng MobSync.</string>
     <string name="community_invite_join">Tham gia Discord</string>
     <string name="community_invite_later">Để sau</string>
-    <string name="settings_daily_count_title">Gửi số đếm hằng ngày</string>
-    <string name="settings_daily_count_body">Mỗi ngày một lần: phiên bản ứng dụng, nền tảng và mẫu máy, số lần mỗi tính năng hoạt động hoặc lỗi, và một ID ngẫu nhiên chỉ dùng để đếm số lượt cài đặt. Không có gì cá nhân.</string>
     <string name="deck_confirm_restart_title">Khởi động lại %1$s?</string>
     <string name="deck_confirm_shut_down_title">Tắt %1$s?</string>
     <string name="deck_confirm_power_text">Ứng dụng có dữ liệu chưa lưu vẫn có thể chặn việc này.</string>
@@ -2164,7 +2162,6 @@
     <string name="settings_sum_only_while_open">Chỉ kết nối khi đang mở</string>
     <string name="settings_sum_unplug_at">Rút sạc ở %1$d%%</string>
     <string name="settings_sum_timeline">Timeline: %1$s</string>
-    <string name="settings_sum_daily_count">Bộ đếm hằng ngày đang bật</string>
     <plurals name="settings_needs_you">
         <item quantity="one">%1$d mục cần bạn xử lý</item>
         <item quantity="other">%1$d mục cần bạn xử lý</item>

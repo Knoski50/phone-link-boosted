@@ -8,15 +8,6 @@ import org.junit.Test
 class FollowUpScheduleTest {
     private val hour = 3600L * 1000
 
-    @Test
-    fun midnightDoesNotShortenTheFirstDayOrAReenable() {
-        val enabled = 24 * hour - 1
-        assertFalse(FollowUpSchedule.firstCountDue(enabled, enabled + 1))
-        assertFalse(FollowUpSchedule.firstCountDue(enabled, enabled - hour))
-        assertFalse(FollowUpSchedule.firstCountDue(enabled, enabled + 24 * hour - 1))
-        assertTrue(FollowUpSchedule.firstCountDue(enabled, enabled + 24 * hour))
-        assertFalse(FollowUpSchedule.firstCountDue(enabled + 23 * hour, enabled + 24 * hour))
-    }
 
     @Test
     fun the_store_builds_follow_up_every_six_hours() {

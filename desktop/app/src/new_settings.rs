@@ -50,7 +50,6 @@ pub const NEW: &[(&str, &str)] = &[
     ("notification-media", "notifications"),
     ("disconnect-alerts", "notifications"),
     ("received-folder", "files"),
-    ("daily-count", "storage"),
     ("notification-history", "storage"),
     ("bluetooth-link", "connection"),
     ("usb-debugging", "connection"),

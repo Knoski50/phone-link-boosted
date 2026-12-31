@@ -1839,8 +1839,6 @@
     <string name="community_invite_text">Fragen, Ideen und frühe Builds, mit den Leuten, die MobSync machen und nutzen.</string>
     <string name="community_invite_join">Discord beitreten</string>
     <string name="community_invite_later">Nicht jetzt</string>
-    <string name="settings_daily_count_title">Tägliche Zählung senden</string>
-    <string name="settings_daily_count_body">Einmal am Tag: App-Version, Plattform und Modell, wie oft jede Funktion geklappt hat oder nicht, und eine zufällige ID nur zum Zählen der Installationen. Nichts Persönliches.</string>
     <string name="deck_confirm_restart_title">%1$s neu starten?</string>
     <string name="deck_confirm_shut_down_title">%1$s herunterfahren?</string>
     <string name="deck_confirm_power_text">Apps darauf mit ungespeicherter Arbeit können es noch aufhalten.</string>
@@ -2238,7 +2236,6 @@
     <string name="settings_sum_only_while_open">Verbindet sich nur, wenn geöffnet</string>
     <string name="settings_sum_unplug_at">Abstecken bei %1$d %%</string>
     <string name="settings_sum_timeline">Timeline: %1$s</string>
-    <string name="settings_sum_daily_count">Tägliche Zählung an</string>
     <plurals name="settings_needs_you">
         <item quantity="one">%1$d Sache braucht dich</item>
         <item quantity="other">%1$d Sachen brauchen dich</item>

@@ -130,7 +130,6 @@ internal data class SummaryInputs(
     @StringRes val mode: Int,
     val language: String?,
     @StringRes val timeline: Int,
-    val dailyCount: Boolean,
     val version: String,
 )
 
@@ -202,7 +201,6 @@ internal fun sectionSummary(section: SettingsSection, s: SummaryInputs): List<Su
     }
     SettingsSection.STORAGE -> buildList {
         add(SummaryPart.Res(R.string.settings_sum_timeline, listOf(ResArg(s.timeline))))
-        if (s.dailyCount) add(SummaryPart.Res(R.string.settings_sum_daily_count))
     }
     SettingsSection.HELP -> listOf(SummaryPart.Res(R.string.about_version, listOf(s.version)))
 }

@@ -19,7 +19,6 @@ use nectarlink_core::{
         crash, known,
         report::{self, Area, DeviceFacts, DevicePart, Parts},
         send::{self, Answer, Kind, Outgoing, Sent},
-        usage,
     },
 };
 
@@ -544,10 +543,9 @@ fn deliver(outgoing: &Outgoing, follow: bool) -> Option<Answer> {
     Some(answer)
 }
 
-/// At an update check: sends the daily count and the report that couldn't
+/// At an update check: sends the user-submitted report that couldn't
 /// go before, and asks which issue queued ones became.
 pub fn follow_up() {
-    daily_count();
     let dir = diag_dir();
     if let Some(pending) = send::pending(&dir) {
         match deliver(&pending, true) {
@@ -592,59 +590,6 @@ pub fn follow_up() {
             }
             _ => {}
         }
-    }
-}
-
-/// Whether the daily count goes: Settings, on by default (#534).
-static DAILY_COUNT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
-
-pub fn set_daily_count(on: bool) {
-    DAILY_COUNT.store(on, std::sync::atomic::Ordering::Relaxed);
-    // Off: the install's count ID goes, so turning it on again makes a new one.
-    if !on && let Some(data) = core_host::try_data_dir() {
-        usage::forget(&data.join("diag"));
-    }
-}
-
-/// Whether the count may go: the setting, and `NECTARLINK_NO_DAILY_COUNT`
-/// for packagers who want it off for everyone.
-fn daily_count_allowed(setting: bool, env: Option<std::ffi::OsString>) -> bool {
-    setting && env.is_none_or(|v| v.is_empty() || v == "0")
-}
-
-/// Sends today's count (`diag::usage`) if it hasn't gone yet, with the
-/// install's count ID, which is made then (only while the count is on) and
-/// goes nowhere else.
-fn daily_count() {
-    // Builds from source and test runs aren't installs.
-    if cfg!(debug_assertions) {
-        return;
-    }
-    let dir = diag_dir();
-    let on = daily_count_allowed(
-        DAILY_COUNT.load(std::sync::atomic::Ordering::Relaxed),
-        std::env::var_os("NECTARLINK_NO_DAILY_COUNT"),
-    );
-    let install = if on {
-        let facts = pc_facts();
-        usage::Install {
-            app: facts.app_version,
-            channel: facts.channel,
-            platform: std::env::consts::OS.into(),
-            os: facts.os,
-            hardware: String::new(),
-        }
-    } else {
-        usage::Install::default()
-    };
-    // Off (or off for everyone by the packager): nothing goes and no count ID is kept.
-    let Some((body, proof)) = usage::due_if(on, &dir, &install, now()) else { return };
-    let url = format!("{}/v1/ping", send::REPORT_SERVICE);
-    match crate::platform::http::post_json(&url, &[("X-Proof", &proof)], body.as_bytes(), 4096) {
-        // Counted, or refused for good: either way, not again today.
-        Ok((status, _)) if status < 500 && status != 429 => usage::sent(&dir, now()),
-        Ok((status, _)) => tracing::info!(code = status, "the daily count wasn't taken"),
-        Err(e) => tracing::info!(error = e, "the daily count couldn't be sent"),
     }
 }
 
@@ -820,21 +765,4 @@ fn pc_facts() -> DeviceFacts {
 
 fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::daily_count_allowed;
-
-    #[test]
-    fn the_daily_count_follows_the_setting_and_the_packager_switch() {
-        assert!(daily_count_allowed(true, None));
-        assert!(!daily_count_allowed(false, None));
-        assert!(!daily_count_allowed(true, Some("1".into())));
-        assert!(!daily_count_allowed(true, Some("yes".into())));
-        // Set but empty or "0" leaves it to the setting.
-        assert!(daily_count_allowed(true, Some("".into())));
-        assert!(daily_count_allowed(true, Some("0".into())));
-        assert!(!daily_count_allowed(false, Some("0".into())));
-    }
 }

@@ -8,23 +8,21 @@ import org.junit.Test
 class StartupPromptTest {
     @Test
     fun disclosureDefersStartupChoicesEvenWhenClipboardBecomesAvailable() {
-        fun next(disclosing: Boolean, count: Boolean, clipboard: Boolean) =
-            startupPrompt(disclosing, pairingLink = false, dailyCount = count, clipboard = clipboard, notifications = true)
+        fun next(disclosing: Boolean, clipboard: Boolean) =
+            startupPrompt(disclosing, pairingLink = false, clipboard = clipboard, notifications = true)
 
-        assertEquals(StartupPrompt.Disclosure, next(true, true, false))
-        assertEquals(StartupPrompt.Disclosure, next(true, true, true))
-        assertEquals(StartupPrompt.DailyCount, next(false, true, true))
-        assertEquals(StartupPrompt.Clipboard, next(false, false, true))
-        assertEquals(StartupPrompt.Notifications, next(false, false, false))
+        assertEquals(StartupPrompt.Disclosure, next(true, false))
+        assertEquals(StartupPrompt.Disclosure, next(true, true))
+        assertEquals(StartupPrompt.Clipboard, next(false, true))
+        assertEquals(StartupPrompt.Notifications, next(false, false))
     }
 
     @Test
-    fun unpairedStartupReleasesNetworkPromptAfterLinkAndCount() {
-        fun next(link: Boolean, count: Boolean) =
-            startupPrompt(disclosing = false, pairingLink = link, dailyCount = count, clipboard = false, notifications = false)
+    fun unpairedStartupReleasesNetworkPromptAfterLink() {
+        fun next(link: Boolean) =
+            startupPrompt(disclosing = false, pairingLink = link, clipboard = false, notifications = false)
 
-        assertEquals(StartupPrompt.PairingLink, next(true, true))
-        assertEquals(StartupPrompt.DailyCount, next(false, true))
-        assertNull(next(false, false))
+        assertEquals(StartupPrompt.PairingLink, next(true))
+        assertNull(next(false))
     }
 }

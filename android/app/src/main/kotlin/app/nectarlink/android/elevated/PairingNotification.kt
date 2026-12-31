@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package app.nectarlink.android.elevated
 
+import app.nectarlink.android.notifications.ActivityNotificationGroup
 import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -48,12 +49,17 @@ object PairingNotification {
      * [dndHint] is for the user's own request; status updates leave it off,
      * so one attempt explains Do Not Disturb once.
      */
+    @Synchronized
     fun show(
         context: Context,
         text: String = context.getString(R.string.elevated_pair_text),
         collapsed: String = context.getString(R.string.elevated_pair_collapsed),
         dndHint: Boolean = true,
     ): Boolean {
+        if (Elevated.state.value == Elevated.State.Running) {
+            dismiss(context)
+            return false
+        }
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             return false
         }
@@ -86,6 +92,7 @@ object PairingNotification {
             0, context.getString(R.string.elevated_pair_type), PairingCodeActivity.pendingIntent(context, ID),
         ).build()
         val notification = NotificationCompat.Builder(context, CHANNEL)
+            .setGroup(ActivityNotificationGroup.KEY)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(context.getString(R.string.elevated_pair_title))
             .setContentText(collapsed)
@@ -104,6 +111,7 @@ object PairingNotification {
             interruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL &&
             interruptionFilter != NotificationManager.INTERRUPTION_FILTER_UNKNOWN
 
+    @Synchronized
     fun dismiss(context: Context) = NotificationManagerCompat.from(context).cancel(ID)
 
     /** Why the last pairing failed, as a message. */
@@ -120,6 +128,11 @@ object PairingNotification {
      */
     internal fun pair(context: Context, code: String, onDone: (Int?) -> Unit = {}) {
         val app = context.applicationContext
+        if (Elevated.state.value == Elevated.State.Running) {
+            dismiss(app)
+            onDone(null)
+            return
+        }
         val pairing = app.getString(R.string.elevated_pairing)
         show(app, pairing, collapsed = pairing, dndHint = false)
         scope.launch {

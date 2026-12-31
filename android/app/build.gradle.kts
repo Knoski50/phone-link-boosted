@@ -8,7 +8,7 @@ plugins {
 }
 
 // The version comes from the workspace (Cargo.toml), like the PC app's.
-val appVersion: String = providers.gradleProperty("mobsync.version").orElse("0.1.11").get()
+val appVersion: String = providers.gradleProperty("mobsync.version").orElse("0.1.13").get()
 /**
  * Every build must have a larger code than the last one it updates. 1.2.3 → 10203999,
  * and its nightlies 1.2.3-nightly.N → 10203000 + N, between the release before and
@@ -153,7 +153,6 @@ android {
             buildConfigField("boolean", "SERVICES_ADDON", "true")
             buildConfigField("boolean", "BANKING_PAUSE", "true")
             buildConfigField("boolean", "BANKING_PAUSE_OTHER_ACCESSIBILITY", "true")
-            buildConfigField("boolean", "DAILY_COUNT_DEFAULT", "true")
             proguardFiles("proguard-services.pro")
             signingConfig = when {
                 providers.gradleProperty("nectarlink.unsigned").orNull == "true" -> null
@@ -170,7 +169,6 @@ android {
             buildConfigField("boolean", "SERVICES_ADDON", "false")
             buildConfigField("boolean", "BANKING_PAUSE", playBankingPause.toString())
             buildConfigField("boolean", "BANKING_PAUSE_OTHER_ACCESSIBILITY", "false")
-            buildConfigField("boolean", "DAILY_COUNT_DEFAULT", "false")
             signingConfig = if (playUploadKeystore != null) signingConfigs.getByName("playUpload") else null
         }
         create("fdroid") {
@@ -182,7 +180,6 @@ android {
             buildConfigField("boolean", "BANKING_PAUSE", "true")
             buildConfigField("boolean", "BANKING_PAUSE_OTHER_ACCESSIBILITY", "true")
             // F-Droid users expect nothing sent unasked: the daily count starts off there.
-            buildConfigField("boolean", "DAILY_COUNT_DEFAULT", "false")
             proguardFiles("proguard-services.pro")
             // F-Droid signs what it builds: unsigned unless our own key is there.
             signingConfig = if (keystore != null) signingConfigs.getByName("release") else null

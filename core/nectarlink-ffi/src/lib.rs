@@ -7134,49 +7134,6 @@ pub fn report_answer(outgoing: OutgoingReport, status: u16, body: Vec<u8>, follo
     }
 }
 
-/// What this phone says about itself in the daily count.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
-pub struct CountInstall {
-    pub app: String,
-    pub channel: String,
-    pub platform: String,
-    pub os: String,
-    pub hardware: String,
-}
-
-/// Today's count to POST to `report_service()/v1/ping` (as JSON, with
-/// `X-Proof`), or null when it went out already today.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
-pub struct DailyCount {
-    pub body: String,
-    pub proof: String,
-}
-
-#[uniffi::export]
-pub fn daily_count_due(install: CountInstall) -> Option<DailyCount> {
-    let install = core::diag::usage::Install {
-        app: install.app,
-        channel: install.channel,
-        platform: install.platform,
-        os: install.os,
-        hardware: install.hardware,
-    };
-    core::diag::usage::due(&diag_dir(), &install, now_secs()).map(|(body, proof)| DailyCount { body, proof })
-}
-
-/// Today's count went out (or was refused for good): not again today.
-#[uniffi::export]
-pub fn daily_count_sent() {
-    core::diag::usage::sent(&diag_dir(), now_secs());
-}
-
-/// The daily count is off: deletes the install's count ID, so a count turned
-/// on again later starts with a new one.
-#[uniffi::export]
-pub fn daily_count_forget() {
-    core::diag::usage::forget(&diag_dir());
-}
-
 /// The report that couldn't be sent yet, to send at the next update check.
 #[uniffi::export]
 pub fn report_pending() -> Option<OutgoingReport> {

@@ -15,17 +15,13 @@ import app.nectarlink.android.core.LocalNetwork
 import app.nectarlink.android.elevated.Elevated
 import app.nectarlink.android.mirror.InputService
 import app.nectarlink.core.Link
-import app.nectarlink.core.CountInstall
 import app.nectarlink.core.CrashCard
 import app.nectarlink.core.OutgoingReport
 import app.nectarlink.core.ReportDevice
 import app.nectarlink.core.ReportOutcome
 import app.nectarlink.core.ReportPair
 import app.nectarlink.core.crashCardFixedIn
-import app.nectarlink.core.dailyCountDue
-import app.nectarlink.core.dailyCountForget
 import app.nectarlink.core.knownCrashesUrl
-import app.nectarlink.core.dailyCountSent
 import app.nectarlink.core.reportAnswer
 import app.nectarlink.core.reportFollowed
 import app.nectarlink.core.reportIssueAnswer
@@ -172,7 +168,6 @@ object Reports {
      * which issue queued ones became. Blocking.
      */
     fun followUp(context: Context) {
-        dailyCount(context)
         reportPending()?.let { deliver(it) }
         // Replies and closed reports: one GET per followed report, then the
         // answers on one that has news, so the notification can say what.
@@ -204,74 +199,11 @@ object Reports {
         }
     }
 
-    private const val PREFS = "reports"
-    private const val KEY_DAILY_COUNT = "daily_count"
-    /** Legacy UTC-day marker, retired when the choice is saved. */
-    private const val KEY_DAILY_COUNT_STARTED = "daily_count_started"
-    private const val KEY_COUNT_ENABLED_AT = "daily_count_enabled_at"
-    private const val KEY_PLAY_COUNT_CHOICE = "play_count_choice"
-
     /** Where this build came from, for a report: GitHub's APK, Google Play or F-Droid. */
     internal fun installName(store: String = BuildConfig.STORE): String = when (store) {
         "play" -> "play"
         "fdroid" -> "fdroid"
         else -> "apk"
-    }
-
-    /** Respect an earlier opt-out, but don't inherit a default-on install as consent. */
-    fun askDailyCount(context: Context): Boolean {
-        if (!BuildConfig.PLAY) return false
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        return !prefs.contains(KEY_PLAY_COUNT_CHOICE) && prefs.getBoolean(KEY_DAILY_COUNT, true)
-    }
-
-    fun dailyCountOn(context: Context): Boolean = !askDailyCount(context) &&
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_DAILY_COUNT, BuildConfig.DAILY_COUNT_DEFAULT)
-
-    fun setDailyCount(context: Context, on: Boolean) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().apply {
-            putBoolean(KEY_DAILY_COUNT, on)
-            remove(KEY_DAILY_COUNT_STARTED)
-            if (BuildConfig.PLAY) putBoolean(KEY_PLAY_COUNT_CHOICE, true)
-            if (on) putLong(KEY_COUNT_ENABLED_AT, System.currentTimeMillis()) else remove(KEY_COUNT_ENABLED_AT)
-        }.apply()
-        // Off: the install's count ID goes, so turning it on again makes a new one.
-        if (!on) runCatching { dailyCountForget() }
-    }
-
-    /**
-     * Sends today's count (`nectarlink_core::diag::usage`) once a day: version, Android version
-     * and phone model, how features did yesterday, and the install's count ID: random, made
-     * the first time a count goes (only while it's on), and sent nowhere else. Blocking.
-     */
-    private fun dailyCount(context: Context) {
-        // Debug builds and test runs aren't installs.
-        if (BuildConfig.DEBUG) return
-        if (!dailyCountOn(context)) {
-            // Off (the F-Droid build's default): no count ID is kept.
-            runCatching { dailyCountForget() }
-            return
-        }
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val installed = context.packageManager.getPackageInfo(context.packageName, 0).firstInstallTime
-        val enabledAt = maxOf(installed, prefs.getLong(KEY_COUNT_ENABLED_AT, 0L))
-        if (!FollowUpSchedule.firstCountDue(enabledAt, System.currentTimeMillis())) return
-        val version = BuildConfig.VERSION_NAME
-        val install = CountInstall(
-            app = version,
-            channel = if ("-nightly." in version) "nightly" else "stable",
-            platform = "android",
-            os = "Android ${Build.VERSION.RELEASE}",
-            hardware = "${Build.MANUFACTURER} ${Build.MODEL}".trim(),
-        )
-        val count = dailyCountDue(install) ?: return
-        val (status, _) = try {
-            request("${reportService()}/v1/ping", count.body, count.proof)
-        } catch (_: IOException) {
-            return
-        }
-        // Counted, or refused for good: either way, not again today.
-        if (status.toInt() < 500 && status.toInt() != 429) dailyCountSent()
     }
 
     private fun post(url: String, outgoing: OutgoingReport): Pair<UShort, ByteArray> =
@@ -286,7 +218,7 @@ object Reports {
             connectTimeout = 15_000
             readTimeout = 30_000
             instanceFollowRedirects = false
-            setRequestProperty("User-Agent", "Nectarlink/${BuildConfig.VERSION_NAME} (Android)")
+            setRequestProperty("User-Agent", "MobSync/${BuildConfig.VERSION_NAME} (Android)")
             setRequestProperty("Accept", "application/json")
         }
         try {

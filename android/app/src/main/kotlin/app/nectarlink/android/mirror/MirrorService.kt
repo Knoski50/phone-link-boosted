@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package app.nectarlink.android.mirror
 
+import app.nectarlink.android.notifications.ActivityNotificationGroup
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -564,14 +565,15 @@ class MirrorService : Service() {
             this, 0, Intent(this, MirrorService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
+        val title = getString(
+            if (soundOnly) R.string.mirror_sharing_sound else R.string.mirror_sharing,
+            pcName.ifEmpty { getString(R.string.your_pc) },
+        )
+        ActivityNotificationGroup.update(this, CHANNEL, "screen", title)
         return NotificationCompat.Builder(this, CHANNEL)
+            .setGroup(ActivityNotificationGroup.KEY)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(
-                getString(
-                    if (soundOnly) R.string.mirror_sharing_sound else R.string.mirror_sharing,
-                    pcName.ifEmpty { getString(R.string.your_pc) },
-                ),
-            )
+            .setContentTitle(title)
             .setOngoing(true)
             .setSilent(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
@@ -616,6 +618,7 @@ class MirrorService : Service() {
         projection = null
         pcId = null
         if (current === this) current = null
+        ActivityNotificationGroup.update(this, CHANNEL, "screen", null)
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
         // The same PC asked for a new session while this one was still on (#893).

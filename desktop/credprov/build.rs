@@ -42,13 +42,13 @@ BEGIN
   BEGIN
     BLOCK "040904B0"
     BEGIN
-      VALUE "CompanyName", "The NectarLink contributors"
-      VALUE "FileDescription", "NectarLink unlock credential provider"
+      VALUE "CompanyName", "MobSync"
+      VALUE "FileDescription", "MobSync unlock credential provider"
       VALUE "FileVersion", "{version}"
       VALUE "InternalName", "nectarlink_credprov"
-      VALUE "LegalCopyright", "GPL-3.0-or-later"
+      VALUE "LegalCopyright", "Copyright The NectarLink contributors; GPL-3.0-or-later"
       VALUE "OriginalFilename", "nectarlink_credprov.dll"
-      VALUE "ProductName", "NectarLink"
+      VALUE "ProductName", "MobSync"
       VALUE "ProductVersion", "{version}"
     END
   END

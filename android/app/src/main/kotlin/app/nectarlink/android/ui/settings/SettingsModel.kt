@@ -275,7 +275,6 @@ internal enum class SettingRow(
     PHOTO_CACHE("storage.photos", sec(SettingsSection.STORAGE), R.string.data_photos_title, R.string.data_photos_subtitle),
     RECEIVED_HISTORY("storage.recv", sec(SettingsSection.STORAGE), R.string.data_received_files_title, R.string.data_received_files_subtitle),
     CLEAR_EVERYTHING("storage.all", sec(SettingsSection.STORAGE), R.string.data_clear_everything_button, R.string.data_clear_everything_hint),
-    DAILY_COUNT("storage.daily", sec(SettingsSection.STORAGE), R.string.settings_daily_count_title, R.string.settings_daily_count_body),
     PRIVACY_POLICY("storage.policy", sec(SettingsSection.STORAGE), R.string.disclosure_privacy_policy, R.string.settings_privacy_body, gate = RowGate.PRIVACY_PAGE),
 
     // Help and about

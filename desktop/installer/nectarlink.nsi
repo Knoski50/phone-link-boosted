@@ -53,11 +53,7 @@ SetCompressorDictSize 32
 !define EXE "nectarlink-desktop.exe"
 !define SETUP_EXE "MobSync Setup.exe"
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP}"
-; Not MobSync or MobSync: Windows names the rules it makes from its
-; "allow access" prompt MobSync, after the app, and netsh may match names
-; regardless of case, so replacing a rule by that name could take the
-; person's own answers with it (#782).
-; Setups before 0.1.6 named it MobSync.
+; Keep the installer-managed rule distinct from a Windows prompt rule.
 !define FIREWALL_RULE "MobSync phone connections"
 !define CAPABILITIES_KEY "Software\${APP}\Capabilities"
 !define TEL_PROGID "MobSync.Tel"
@@ -80,7 +76,7 @@ ShowUninstDetails nevershow
 VIProductVersion "${VERSION}.${BUILD}"
 VIAddVersionKey "ProductName" "${DISPLAY}"
 VIAddVersionKey "FileDescription" "${DISPLAY} Setup"
-VIAddVersionKey "CompanyName" "The NectarLink contributors"
+VIAddVersionKey "CompanyName" "MobSync"
 VIAddVersionKey "LegalCopyright" "GPL-3.0-or-later"
 VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "ProductVersion" "${DISPLAY_VERSION}"
@@ -570,12 +566,21 @@ Section "Install"
     ${EndIf}
   ${EndIf}
 
-  ; Phones reach this PC over UDP (QUIC) and find it with mDNS. An older
-  ; setup's rule (MobSync) stays until uninstall: removing it by name could
-  ; remove the prompt's rules too.
+  ; Rename rules only for this installed executable. Updating their name and
+  ; description leaves inbound action, profiles, and restrictions untouched.
   !insertmacro Progress "step firewall"
-  nsExec::Exec '"$SYSDIR\netsh.exe" advfirewall firewall delete rule name="${FIREWALL_RULE}" dir=in'
-  nsExec::Exec '"$SYSDIR\netsh.exe" advfirewall firewall add rule name="${FIREWALL_RULE}" dir=in action=allow program="$INSTDIR\${EXE}" enable=yes profile=private,domain description="Lets paired phones connect to MobSync."'
+  nsExec::Exec '"$SYSDIR\netsh.exe" advfirewall firewall set rule name="NectarLink" program="$INSTDIR\${EXE}" new name="MobSync"'
+  Pop $0
+  nsExec::Exec '"$SYSDIR\netsh.exe" advfirewall firewall set rule name="NectarLink phone connections" program="$INSTDIR\${EXE}" new name="${FIREWALL_RULE}" description="Lets paired phones connect to MobSync."'
+  Pop $0
+  ${If} $PreviousDir == ""
+    nsExec::Exec '"$SYSDIR\netsh.exe" advfirewall firewall set rule name="${FIREWALL_RULE}" program="$INSTDIR\${EXE}" new description="Lets paired phones connect to MobSync."'
+    Pop $0
+    ${If} $0 != 0
+      nsExec::Exec '"$SYSDIR\netsh.exe" advfirewall firewall add rule name="${FIREWALL_RULE}" dir=in action=allow program="$INSTDIR\${EXE}" enable=yes profile=private,domain description="Lets paired phones connect to MobSync."'
+      Pop $0
+    ${EndIf}
+  ${EndIf}
 
   ; Updates without an administrator prompt: a task that runs this app as
   ; SYSTEM to install a newer release (desktop/app/src/updater.rs). Only
@@ -716,7 +721,7 @@ Section "Install"
 
   WriteRegStr HKLM "${UNINSTALL_KEY}" "DisplayName" "${DISPLAY}"
   WriteRegStr HKLM "${UNINSTALL_KEY}" "DisplayVersion" "${DISPLAY_VERSION}"
-  WriteRegStr HKLM "${UNINSTALL_KEY}" "Publisher" "The NectarLink contributors"
+  WriteRegStr HKLM "${UNINSTALL_KEY}" "Publisher" "MobSync"
   WriteRegStr HKLM "${UNINSTALL_KEY}" "DisplayIcon" "$INSTDIR\${EXE}"
   WriteRegStr HKLM "${UNINSTALL_KEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKLM "${UNINSTALL_KEY}" "URLInfoAbout" "https://github.com/Knoski50/phone-link-boosted"
@@ -772,7 +777,6 @@ Section "Uninstall"
       } \
     }"'
   Pop $0
-  nsExec::Exec '"$SYSDIR\netsh.exe" advfirewall firewall delete rule name="${FIREWALL_RULE}" dir=in'
   ; With the app gone, every other rule for it goes too: an older setup's
   ; (MobSync) and the ones Windows made from its prompt.
   nsExec::Exec '"$SYSDIR\netsh.exe" advfirewall firewall delete rule name=all dir=in program="$INSTDIR\${EXE}"'

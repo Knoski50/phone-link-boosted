@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package app.nectarlink.android.service
 
+import app.nectarlink.android.notifications.ActivityNotificationGroup
 import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationChannel
@@ -267,6 +268,7 @@ class ConnectionService : LifecycleService() {
     }
 
     override fun onDestroy() {
+        ActivityNotificationGroup.update(this, CHANNEL_CONNECTION, "connection", null)
         runningInForeground = false
         if (BuildConfig.BANKING_PAUSE_OTHER_ACCESSIBILITY) BankingPause.restoreOtherServicesOnServiceStop(this)
         foregroundStarted = false
@@ -450,7 +452,9 @@ class ConnectionService : LifecycleService() {
             OngoingLook.Line.UNKNOWN_NETWORK -> getString(R.string.notification_unknown_network)
             OngoingLook.Line.WAITING -> getString(R.string.notification_waiting)
         }
+        ActivityNotificationGroup.update(this, CHANNEL_CONNECTION, "connection", text)
         val builder = NotificationCompat.Builder(this, CHANNEL_CONNECTION)
+            .setGroup(ActivityNotificationGroup.KEY)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(text)
             .setContentIntent(openApp())

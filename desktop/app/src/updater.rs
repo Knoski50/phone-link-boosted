@@ -447,7 +447,7 @@ pub fn can_install_unattended() -> bool {
 pub fn start() {
     let spawned = std::thread::Builder::new().name("updates".into()).spawn(|| {
         if !can_update() {
-            // No update checks here, but the daily count and a report that
+            // No update checks here, but a submitted report that
             // couldn't be sent still go.
             std::thread::sleep(FIRST_CHECK);
             loop {

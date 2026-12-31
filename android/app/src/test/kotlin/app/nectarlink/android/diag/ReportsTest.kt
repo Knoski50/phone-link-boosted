@@ -39,8 +39,4 @@ class ReportsTest {
         assertTrue("nothing to check before Android 13", Reports.permissionChecks(sdk = 32).isEmpty())
     }
 
-    @Test
-    fun theDailyCountStartsOnOnlyInTheGithubBuild() {
-        assertEquals(BuildConfig.STORE == "github", BuildConfig.DAILY_COUNT_DEFAULT)
-    }
 }

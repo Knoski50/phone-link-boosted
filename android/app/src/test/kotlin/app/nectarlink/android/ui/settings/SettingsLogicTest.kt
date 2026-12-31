@@ -190,7 +190,6 @@ class SettingsLogicTest {
         mode = R.string.mode_system,
         language = null,
         timeline = R.string.settings_keep_90_days,
-        dailyCount = true,
         version = "0.1.7",
     )
 
@@ -262,7 +261,7 @@ class SettingsLogicTest {
         )
         assertEquals(
             listOf(SummaryPart.Res(R.string.settings_sum_timeline, listOf(ResArg(R.string.settings_keep_90_days)))),
-            sectionSummary(SettingsSection.STORAGE, inputs.copy(dailyCount = false)),
+            sectionSummary(SettingsSection.STORAGE, inputs),
         )
         assertEquals(listOf(SummaryPart.Res(R.string.about_version, listOf("0.1.7"))), sectionSummary(SettingsSection.HELP, inputs))
     }

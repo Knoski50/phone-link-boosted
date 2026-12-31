@@ -18,7 +18,7 @@ import androidx.compose.ui.platform.LocalContext
 import app.nectarlink.android.R
 import app.nectarlink.android.core.LocalNetwork
 
-internal enum class StartupPrompt { Disclosure, PairingLink, DailyCount, Clipboard, Notifications }
+internal enum class StartupPrompt { Disclosure, PairingLink, Clipboard, Notifications }
 
 // Screen-level prompts wait their turn without unregistering an in-flight launcher.
 internal val LocalHoldPermissionPrompts = compositionLocalOf { false }
@@ -26,13 +26,11 @@ internal val LocalHoldPermissionPrompts = compositionLocalOf { false }
 internal fun startupPrompt(
     disclosing: Boolean,
     pairingLink: Boolean,
-    dailyCount: Boolean,
     clipboard: Boolean,
     notifications: Boolean,
 ): StartupPrompt? = when {
     disclosing -> StartupPrompt.Disclosure
     pairingLink -> StartupPrompt.PairingLink
-    dailyCount -> StartupPrompt.DailyCount
     clipboard -> StartupPrompt.Clipboard
     notifications -> StartupPrompt.Notifications
     else -> null

@@ -575,7 +575,7 @@ class Core(context: Context, private val scope: CoroutineScope) : EventListener 
                 return@launch
             }
             app.nectarlink.android.diag.Crashes.noteExits(context)
-            // Today's count, and a report that couldn't be sent before; off the start path.
+            // Follow up on reports initiated by the user; off the start path.
             currentRunScope.launch(Dispatchers.IO) { runCatching { app.nectarlink.android.diag.Reports.followUp(context) } }
             // The Elevated helper watches the clipboard only while some device takes
             // this phone's copies by itself (#655).

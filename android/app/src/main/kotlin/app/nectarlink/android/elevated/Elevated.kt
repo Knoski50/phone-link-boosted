@@ -359,6 +359,7 @@ object Elevated {
                         } else {
                             State.NotSetUp
                         }
+                        if (_state.value == State.Running) PairingNotification.dismiss(context)
                         cancelRetry()
                         notifyChange()
                         scope.launch(Dispatchers.IO) {
@@ -1295,6 +1296,7 @@ object Elevated {
         input = writer
         inputRefusal.helperStarted()
         _state.value = State.Running
+        PairingNotification.dismiss(context)
         if (screenOffRequested) send(writer, "P 0")
         send(writer, "W ${if (clipboardWatchWanted) 1 else 0}")
         giveBackSecureSettingsIfUnneeded()

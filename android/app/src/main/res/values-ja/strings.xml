@@ -1829,8 +1829,6 @@
     <string name="community_invite_text">質問、アイデア、先行ビルド。MobSync を作る人、使う人と一緒に。</string>
     <string name="community_invite_join">Discord に参加</string>
     <string name="community_invite_later">今はしない</string>
-    <string name="settings_daily_count_title">1日1回のカウントを送信</string>
-    <string name="settings_daily_count_body">1日1回、アプリのバージョン、プラットフォームと機種、各機能が成功・失敗した回数、インストール数を数えるためだけに作られたランダムなIDを送ります。個人的な情報は含みません。</string>
     <string name="deck_confirm_restart_title">%1$s を再起動しますか？</string>
     <string name="deck_confirm_shut_down_title">%1$s をシャットダウンしますか？</string>
     <string name="deck_confirm_power_text">保存していない作業があるアプリが止めることもあります。</string>
@@ -2228,7 +2226,6 @@
     <string name="settings_sum_only_while_open">開いている間だけ接続</string>
     <string name="settings_sum_unplug_at">%1$d%% で外す</string>
     <string name="settings_sum_timeline">Timeline: %1$s</string>
-    <string name="settings_sum_daily_count">毎日のカウント オン</string>
     <plurals name="settings_needs_you">
         <item quantity="other">対応が必要な項目が %1$d 件あります</item>
     </plurals>

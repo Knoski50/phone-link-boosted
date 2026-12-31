@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package app.nectarlink.android.files
 
+import app.nectarlink.android.notifications.ActivityNotificationGroup
 import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -133,6 +134,7 @@ internal object TransferNotifications {
         if (status !is TransferStatus.Running && status !is TransferStatus.Waiting && status !is TransferStatus.Paused) {
             lastPosted.remove(transfer.id)
             manager.cancel(idOf(transfer))
+            ActivityNotificationGroup.transfer(context, CHANNEL_PROGRESS, idOf(transfer), false)
             if (status is TransferStatus.Failed) failed(context, transfer, pcName)
             if (status is TransferStatus.Done && transfer.direction == TransferDirection.OUTGOING && !transfer.recording) {
                 sent(context, transfer, pcName)
@@ -181,6 +183,7 @@ internal object TransferNotifications {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val builder = NotificationCompat.Builder(context, CHANNEL_PROGRESS)
+            .setGroup(ActivityNotificationGroup.KEY)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title(context, transfer))
             .setContentText(text)
@@ -197,6 +200,7 @@ internal object TransferNotifications {
             builder.setShortCriticalText("$percent%")
         }
         post(context, idOf(transfer), builder.build())
+        ActivityNotificationGroup.transfer(context, CHANNEL_PROGRESS, idOf(transfer), true)
     }
 
     /**

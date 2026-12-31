@@ -205,12 +205,10 @@ class MainActivity : ComponentActivity() {
                 Surface(color = MaterialTheme.colorScheme.background) {
                     val disclosure by Disclosures.asking.collectAsState()
                     val askStartupSync by core.askStartupSync.collectAsStateWithLifecycle()
-                    var askCount by remember { mutableStateOf(Reports.askDailyCount(this@MainActivity)) }
                     var notificationsDone by rememberSaveable { mutableStateOf(false) }
                     val prompt = startupPrompt(
                         disclosing = disclosure != null,
                         pairingLink = pendingPairingLink != null,
-                        dailyCount = askCount,
                         clipboard = askStartupSync,
                         notifications = state.devices.isNotEmpty() && !notificationsDone,
                     )
@@ -253,12 +251,7 @@ class MainActivity : ComponentActivity() {
                     )
                     // What's shared, before Android's own prompt for it (Google Play build).
                     disclosure?.let { DisclosureHost(it) }
-                    if (prompt == StartupPrompt.DailyCount) {
-                        PrivacyChoice(R.string.settings_daily_count_title, R.string.settings_daily_count_body) {
-                            Reports.setDailyCount(this@MainActivity, it)
-                            askCount = false
-                        }
-                    } else if (prompt == StartupPrompt.Clipboard) {
+                    if (prompt == StartupPrompt.Clipboard) {
                         PrivacyChoice(R.string.clipboard_startup_title, R.string.clipboard_startup_text, core::answerStartupSync)
                     }
                     val askNotifications = prompt == StartupPrompt.Notifications

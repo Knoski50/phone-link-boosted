@@ -1275,7 +1275,9 @@ fn main() -> ExitCode {
             tracing::warn!(error = %e, "can't save settings");
         }
     }
-    bridge::report::set_daily_count(settings.daily_count);
+    for name in ["count-id", "count.json"] {
+        let _ = std::fs::remove_file(data_dir.join("diag").join(name));
+    }
     // A test instance (own data folder) leaves the user's menu and sign-in
     // alone.
     if options.data_dir.is_none() {

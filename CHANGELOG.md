@@ -1,3 +1,9 @@
+## MobSync 0.1.13
+
+- Grouped Android activity notifications and cleared obsolete pairing prompts on recovery.
+- Removed inherited daily usage reporting.
+- Updated Windows helper metadata and scoped legacy firewall rule migration to the installed executable.
+
 ## MobSync Windows 0.1.12
 
 - Run the startup animation in a native window on its own event loop. Keep the splash visible until the main window presents a frame.

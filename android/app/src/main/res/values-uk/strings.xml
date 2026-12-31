@@ -1842,8 +1842,6 @@
     <string name="community_invite_text">Запитання, ідеї й ранні збірки — разом з тими, хто створює MobSync і користується ним.</string>
     <string name="community_invite_join">Приєднатися до Discord</string>
     <string name="community_invite_later">Не зараз</string>
-    <string name="settings_daily_count_title">Надсилати щоденний підрахунок</string>
-    <string name="settings_daily_count_body">Раз на день: версія застосунку, платформа й модель, скільки разів кожна функція спрацювала чи ні, і випадковий ID, створений лише для підрахунку встановлень. Нічого особистого.</string>
     <string name="deck_confirm_restart_title">Перезавантажити %1$s?</string>
     <string name="deck_confirm_shut_down_title">Вимкнути %1$s?</string>
     <string name="deck_confirm_power_text">Застосунки з незбереженою роботою ще можуть це зупинити.</string>
@@ -2253,7 +2251,6 @@
     <string name="settings_sum_only_while_open">Підключається, лише поки відкрито</string>
     <string name="settings_sum_unplug_at">Від’єднати на %1$d%%</string>
     <string name="settings_sum_timeline">Timeline: %1$s</string>
-    <string name="settings_sum_daily_count">Щоденний підрахунок увімк.</string>
     <plurals name="settings_needs_you">
         <item quantity="one">%1$d пункт потребує уваги</item>
         <item quantity="few">%1$d пункти потребують уваги</item>

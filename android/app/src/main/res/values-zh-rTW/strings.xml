@@ -1698,8 +1698,6 @@
     <string name="community_invite_text">提問、想法和搶先版本，和製作及使用 MobSync 的人一起。</string>
     <string name="community_invite_join">加入 Discord</string>
     <string name="community_invite_later">以後再說</string>
-    <string name="settings_daily_count_title">傳送每日計數</string>
-    <string name="settings_daily_count_body">每天一次：應用程式版本、平台和機型，各項功能成功或失敗的次數，以及一個僅用於統計安裝數的隨機 ID。不含任何個人資訊。</string>
     <string name="deck_confirm_restart_title">要重新啟動 %1$s 嗎？</string>
     <string name="deck_confirm_shut_down_title">要關閉 %1$s 嗎？</string>
     <string name="deck_confirm_power_text">有未儲存內容的應用程式仍可能阻止此操作。</string>
@@ -2097,7 +2095,6 @@
     <string name="settings_sum_only_while_open">僅在開啟時連線</string>
     <string name="settings_sum_unplug_at">%1$d%% 時拔除</string>
     <string name="settings_sum_timeline">Timeline：%1$s</string>
-    <string name="settings_sum_daily_count">每日計數已開啟</string>
     <plurals name="settings_needs_you">
         <item quantity="one">%1$d 項需要你處理</item>
         <item quantity="other">%1$d 項需要你處理</item>

@@ -1853,8 +1853,6 @@
     <string name="community_invite_text">Pytania, pomysły i wczesne wersje, razem z twórcami i użytkownikami MobSync.</string>
     <string name="community_invite_join">Dołącz do Discorda</string>
     <string name="community_invite_later">Nie teraz</string>
-    <string name="settings_daily_count_title">Wysyłaj dzienne zliczenie</string>
-    <string name="settings_daily_count_body">Raz dziennie: wersja aplikacji, platforma i model, ile razy każda funkcja zadziałała lub nie, oraz losowe ID utworzone tylko do liczenia instalacji. Nic osobistego.</string>
     <string name="deck_confirm_restart_title">Uruchomić ponownie %1$s?</string>
     <string name="deck_confirm_shut_down_title">Wyłączyć %1$s?</string>
     <string name="deck_confirm_power_text">Aplikacje z niezapisaną pracą wciąż mogą to zatrzymać.</string>
@@ -2252,7 +2250,6 @@
     <string name="settings_sum_only_while_open">Łączy się tylko, gdy jest otwarta</string>
     <string name="settings_sum_unplug_at">Odłącz przy %1$d%%</string>
     <string name="settings_sum_timeline">Timeline: %1$s</string>
-    <string name="settings_sum_daily_count">Dzienne zliczanie wł.</string>
     <plurals name="settings_needs_you">
         <item quantity="one">%1$d rzecz wymaga uwagi</item>
         <item quantity="few">%1$d rzeczy wymagają uwagi</item>

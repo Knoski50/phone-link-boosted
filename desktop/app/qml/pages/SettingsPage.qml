@@ -5705,21 +5705,6 @@ Item {
                             width: parent.width
                             visible: Preferences.hideFromScreenCaptureSupported
                         }
-                        // The one call home that isn't asked for each time (#534).
-                        ListRow {
-                            width: parent.width
-                            iconPath: StrokeIcons.shield
-                            title: qsTr("Send a daily count")
-                            newKey: "daily-count"
-                            description: qsTr("Once a day: the app's version, the platform and model, how often each feature worked or failed, and a random ID made only for counting installs. Nothing personal.")
-                            Toggle {
-                                label: qsTr("Send a daily count")
-                                checked: Preferences.dailyCount
-                                onToggled: (on) => Preferences.dailyCount = on
-                            }
-                        }
-                        Divider { width: parent.width }
-
                         // Row 1: Clipboard history | Notification history
                         Item {
                             id: historyPairRow
