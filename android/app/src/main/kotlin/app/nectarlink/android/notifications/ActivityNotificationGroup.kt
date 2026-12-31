@@ -46,6 +46,8 @@ internal object ActivityNotificationGroup {
             // Prefer the silent existing connection channel when it exists.
             val summaryChannel = ConnectionChannel.takeIf { manager.getNotificationChannel(it) != null } ?: channel
             val title = if (connection != null) "MobSync · $connection" else context.getString(R.string.app_name)
+            val style = NotificationCompat.InboxStyle()
+            for (line in lines) style.addLine(line)
             val summary = NotificationCompat.Builder(context, summaryChannel)
                 .setSmallIcon(R.drawable.ic_notification)
                 .setGroup(KEY)
@@ -53,7 +55,7 @@ internal object ActivityNotificationGroup {
                 .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
                 .setContentTitle(title)
                 .setContentText(features.joinToString(" · ").ifEmpty { connection.orEmpty() })
-                .setStyle(NotificationCompat.InboxStyle().apply { lines.forEach { addLine(it) } })
+                .setStyle(style)
                 .setContentIntent(Widgets.openApp(context))
                 .setOnlyAlertOnce(true)
                 .setShowWhen(false)
