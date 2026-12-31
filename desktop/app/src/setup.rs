@@ -17,7 +17,7 @@
 //! belong to the user and are kept.
 //!
 //! The renamed copies matter: the installer closes running copies of
-//! `nectarlink-desktop.exe` by name, which would otherwise include these.
+//! `MobSync.exe` by name, which would otherwise include these.
 
 use crate::i18n::tr;
 #[cfg(windows)]
@@ -35,7 +35,7 @@ pub const INSTALLED_ARG: &str = "--installed";
 /// Where the Android app is downloaded (the done screen's QR code and link).
 pub const ANDROID_URL: &str = "https://github.com/Knoski50/phone-link-boosted/releases";
 
-const APP_EXE: &str = if cfg!(windows) { "nectarlink-desktop.exe" } else { "nectarlink-desktop" };
+const APP_EXE: &str = if cfg!(windows) { "MobSync.exe" } else { "nectarlink-desktop" };
 #[cfg(windows)]
 const UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\MobSync Qt";
 #[cfg(windows)]
@@ -69,7 +69,7 @@ pub fn installed() -> Option<Installed> {
     let version =
         crate::platform::reg_string(HKEY_LOCAL_MACHINE, UNINSTALL_KEY, "DisplayVersion").unwrap_or_default();
     let dir = PathBuf::from(dir);
-    dir.join(APP_EXE).is_file().then_some(Installed { dir, version })
+    (dir.join(APP_EXE).is_file() || dir.join("nectarlink-desktop.exe").is_file()).then_some(Installed { dir, version })
 }
 
 #[cfg(target_os = "linux")]

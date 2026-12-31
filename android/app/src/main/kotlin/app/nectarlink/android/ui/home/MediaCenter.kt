@@ -492,7 +492,7 @@ private fun PcVolume(
     onPickPcOutput: (pc: String, output: String) -> Unit,
 ) {
     val state = entry.deckState ?: return
-    var dragging by remember { mutableStateOf<Float?>(null) }
+    var dragging by remember(entry.pc.pc) { mutableStateOf<Float?>(null) }
     var showWhere by remember { mutableStateOf(false) }
     val label = stringResource(R.string.pc_audio_volume)
     Slider(
@@ -577,8 +577,11 @@ private fun PhoneVolume(
     Slider(
         value = volume,
         onValueChange = {
-            volume = it
-            runCatching { audio.setStreamVolume(AudioManager.STREAM_MUSIC, it.toInt(), 0) }
+            val wanted = (it + 0.5f).toInt().coerceIn(0, max)
+            if (wanted != volume.toInt()) {
+                runCatching { audio.setStreamVolume(AudioManager.STREAM_MUSIC, wanted, 0) }
+                volume = audio.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat()
+            }
         },
         valueRange = 0f..max.toFloat(),
         steps = (max - 1).coerceAtLeast(0),

@@ -761,6 +761,9 @@ fn dispatch(host: &CoreHost, links: &mut LinkTracker, event: &nectarlink_core::N
     if let Some(change) = change {
         crate::automations::on_link_change(change);
         if let nectarlink_core::NodeEvent::LinkChanged { device, .. } = event {
+            if matches!(change, crate::link_change::LinkChange::Disconnected) {
+                crate::battery::forget(*device);
+            }
             crate::disconnect_alerts::on_link_change(*device, change);
         }
     }

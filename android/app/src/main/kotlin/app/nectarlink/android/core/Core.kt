@@ -1288,6 +1288,7 @@ class Core(context: Context, private val scope: CoroutineScope) : EventListener 
                         taskTimers.remove(event.id)
                         app.nectarlink.android.notifications.TaskNotifications.cancelRunning(context, event.id)
                     }
+                    app.nectarlink.android.notifications.PcBatteryAlerts.forget(context, event.id)
                     pcSpeakerPlayer.stopForPc(event.id)
                     // A call heard on that PC is back on the phone now, not after QUIC gives up.
                     CallAudioService.linkLost(event.id)
@@ -1351,6 +1352,7 @@ class Core(context: Context, private val scope: CoroutineScope) : EventListener 
                 app.nectarlink.android.notifications.TaskNotifications.cancelRunning(context, event.id)
                 app.nectarlink.android.chat.ChatNotifications.cancel(context, event.id)
                 app.nectarlink.android.notifications.PcBatteryAlerts.forget(context, event.id)
+                app.nectarlink.android.notifications.PermissionAsks.forget(context, event.id)
                 app.nectarlink.android.ui.remote.PcControlModePrefs.forget(context, event.id)
                 app.nectarlink.android.ui.remote.ScreenControlsPrefs.forget(context, event.id)
                 _chatUnsupported.update { it - event.id }

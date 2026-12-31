@@ -2570,7 +2570,7 @@ impl Default for Settings {
             call_media_skip_quiet: true,
             exclusive_playback: false,
             discord_presence: false,
-            mute_while_watched: true,
+            mute_while_watched: !cfg!(windows),
             pc_screen_resolution: 0,
             pc_screen_fps: 0,
             own_name: String::new(),

@@ -2039,10 +2039,19 @@ pub fn new_release_line(previous: &str, current: &str) -> bool {
 /// Just updated: says so, and when the window was asked for, brings it to
 /// the front. Started from the background, Windows would otherwise leave
 /// the new window behind whatever the user has open.
+pub fn clear_completed_notice() {
+    toast::remove(TOAST_GROUP, "updated");
+    toast::remove(TOAST_GROUP, "update-failed");
+}
+
 pub fn announce_update(previous: String, shown: bool) {
     let current = env!("CARGO_PKG_VERSION");
     tracing::info!(from = previous, to = current, "updated");
     toast::remove(TOAST_GROUP, AVAILABLE_TOAST_KEY);
+    if shown {
+        clear_completed_notice();
+        return;
+    }
     after_start(
         shown,
         tr!("Updater", "MobSync is updated to %1", current),
@@ -2063,14 +2072,15 @@ pub fn announce_update_failed(shown: bool) {
 
 fn after_start(shown: bool, title: String, body: String) {
     std::thread::spawn(move || {
-        // Once the window exists.
-        std::thread::sleep(Duration::from_millis(1500));
+        if shown {
+            std::thread::sleep(Duration::from_millis(1500));
+        }
         if shown {
             crate::bridge::app::request_activation();
         }
         toast::show(toast::Toast {
             device: TOAST_GROUP.into(),
-            key: "updated".into(),
+            key: if shown { "update-failed" } else { "updated" }.into(),
             title,
             body,
             attribution: "MobSync".into(),

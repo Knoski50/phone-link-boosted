@@ -23,8 +23,8 @@ use std::{
     },
 };
 
-/// The setting, Mute this PC while a phone plays its sound: on by default.
-static WANTED: AtomicBool = AtomicBool::new(true);
+/// The setting, Mute this PC while a phone plays its sound: opt-in on Windows.
+static WANTED: AtomicBool = AtomicBool::new(!cfg!(windows));
 
 /// Whether this PC should go quiet while a phone plays its sound.
 pub fn wanted() -> bool {

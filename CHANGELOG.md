@@ -1,3 +1,10 @@
+## MobSync 0.1.14
+
+- Windows installs as MobSync.exe with compatibility for older update relaunchers.
+- Stream unboosted PC audio, handle partial Android writes and refine volume controls.
+- Phone-only playback is opt-in for new Windows configurations. Existing preferences are retained.
+- Clear expired battery, permission and update notices and defer secondary startup work.
+
 ## MobSync 0.1.13
 
 - Grouped Android activity notifications and cleared obsolete pairing prompts on recovery.

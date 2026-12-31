@@ -635,6 +635,9 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "refreshToastsEnabled"]
         fn refresh_toasts_enabled(self: Pin<&mut AppController>);
+        #[qinvokable]
+        #[cxx_name = "acknowledgeUpdate"]
+        fn acknowledge_update(self: &AppController);
 
         /// Opens the Connection Doctor and checks the connection.
         #[qinvokable]
@@ -2819,7 +2822,12 @@ impl qobject::AppController {
         }
     }
 
+    pub fn acknowledge_update(&self) {
+        crate::updater::clear_completed_notice();
+    }
+
     pub fn refresh_toasts_enabled(mut self: Pin<&mut Self>) {
+
         // Also when the window comes back to the front: battery saver may
         // have changed meanwhile.
         self.as_mut().set_power_saver(platform::power_saver());

@@ -138,7 +138,7 @@ fn open_failure(code: HRESULT) -> AskError {
     }
 }
 
-/// The executable the pipe's server must be: `nectarlink-desktop.exe` in the
+/// The executable the pipe's server must be: `MobSync.exe` in the
 /// folder this DLL was loaded from.
 fn expected_server() -> Option<String> {
     let mut module = HMODULE::default();
@@ -159,7 +159,7 @@ fn expected_server() -> Option<String> {
         return None;
     }
     let dll = std::path::PathBuf::from(String::from_utf16_lossy(&path[..len]));
-    Some(dll.with_file_name("nectarlink-desktop.exe").to_string_lossy().to_lowercase())
+    Some(dll.with_file_name("MobSync.exe").to_string_lossy().to_lowercase())
 }
 
 fn process_image(pid: u32) -> Option<String> {
@@ -399,7 +399,7 @@ fn connect(wait: u32) -> Result<Handle, AskError> {
 mod tests {
     use super::*;
 
-    const IMAGE: &str = r"c:\program files\nectarlink\nectarlink-desktop.exe";
+    const IMAGE: &str = r"c:\program files\nectarlink\MobSync.exe";
     const USER: &str = "S-1-5-21-1-2-3-1001";
 
     fn ours() -> Server {
@@ -412,7 +412,7 @@ mod tests {
         // SIDs are compared without case, as Windows does.
         assert_eq!(judge(&ours(), 1, Some(IMAGE), &USER.to_lowercase()), Ok(()));
         assert_eq!(judge(&ours(), 2, Some(IMAGE), USER), Err(Untrusted::Session));
-        let elsewhere = Server { image: Some(r"c:\users\me\nectarlink-desktop.exe".into()), ..ours() };
+        let elsewhere = Server { image: Some(r"c:\users\me\MobSync.exe".into()), ..ours() };
         assert_eq!(judge(&elsewhere, 1, Some(IMAGE), USER), Err(Untrusted::Program));
         assert_eq!(judge(&ours(), 1, Some(IMAGE), "S-1-5-21-1-2-3-1002"), Err(Untrusted::Account));
     }

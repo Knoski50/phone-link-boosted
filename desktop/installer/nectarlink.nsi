@@ -50,7 +50,8 @@ SetCompressorDictSize 32
 ; see.
 !define APP "MobSync Qt"
 !define DISPLAY "MobSync"
-!define EXE "nectarlink-desktop.exe"
+!define EXE "MobSync.exe"
+!define OLD_EXE "nectarlink-desktop.exe"
 !define SETUP_EXE "MobSync Setup.exe"
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP}"
 ; Keep the installer-managed rule distinct from a Windows prompt rule.
@@ -159,8 +160,10 @@ Function .onInit
     ${If} $INSTDIR == "$PROGRAMFILES64\${APP}"
       ReadRegStr $0 HKLM "Software\${APP}" "InstallDir"
       ${If} $0 != ""
-      ${AndIf} ${FileExists} "$0\${EXE}"
-        StrCpy $INSTDIR $0
+        ${If} ${FileExists} "$0\${EXE}"
+        ${OrIf} ${FileExists} "$0\${OLD_EXE}"
+          StrCpy $INSTDIR $0
+        ${EndIf}
       ${EndIf}
     ${EndIf}
     !insertmacro FullInstallPath "${INSTALL_FOLDER_ERROR}"
@@ -490,6 +493,7 @@ Section "Install"
     ReadRegStr $PreviousDir HKLM "Software\${APP}" "InstallDir"
     ${If} $PreviousDir != ""
     ${AndIfNot} ${FileExists} "$PreviousDir\${EXE}"
+    ${AndIfNot} ${FileExists} "$PreviousDir\${OLD_EXE}"
       StrCpy $PreviousDir ""
     ${EndIf}
     ; Program Files is admin-only. Elsewhere: the setup window's check
@@ -528,6 +532,12 @@ Section "Install"
       ${EndIf}
       !insertmacro CheckCustomFolder "-Existing" "${INSTALL_FOLDER_ERROR}"
     ${EndIf}
+    ${If} $PreviousDir == $INSTDIR
+    ${AndIf} $AdminOnly == 1
+    ${AndIfNot} ${FileExists} "$INSTDIR\${EXE}"
+    ${AndIf} ${FileExists} "$INSTDIR\${OLD_EXE}"
+      ExecWait '"$INSTDIR\${OLD_EXE}" --quit'
+    ${EndIf}
     !insertmacro Progress "step closing"
     !insertmacro QuitRunningApp
     !insertmacro Progress "step files"
@@ -554,6 +564,14 @@ Section "Install"
     Return
   ${EndIf}
 
+  ; Preserve the previous updater's exact relaunch path only on upgrades.
+  ${If} $PreviousDir == $INSTDIR
+  ${AndIf} ${FileExists} "$INSTDIR\${OLD_EXE}"
+    !insertmacro MoveAsideInUse "${OLD_EXE}"
+    CopyFiles /SILENT "$INSTDIR\${EXE}" "$INSTDIR\${OLD_EXE}"
+    nsExec::Exec '"$SYSDIR\netsh.exe" advfirewall firewall set rule name=all program="$INSTDIR\${OLD_EXE}" new program="$INSTDIR\${EXE}"'
+    Pop $0
+  ${EndIf}
   WriteUninstaller "$INSTDIR\uninstall.exe"
   ${If} $CustomFolder == 1
     ; Include newly extracted directories and the uninstaller itself.
@@ -803,6 +821,7 @@ Section "Uninstall"
     !insertmacro MoveAsideCameraFiles
     RMDir /r /REBOOTOK "$INSTDIR"
   ${Else}
+    Delete "$INSTDIR\${OLD_EXE}"
     Delete "$INSTDIR\${EXE}"
     !insertmacro MoveAsideInUse "nectarlink-agent.exe"
     !insertmacro MoveAsideInUse "nectarlink_vcam.dll"

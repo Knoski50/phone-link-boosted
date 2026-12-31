@@ -486,7 +486,7 @@ mod imp {
 
     /// Converts interleaved stereo `f32` samples (`[-1.0, 1.0]`) into 16-bit
     /// signed little-endian PCM bytes (`pcm_s16le`).
-    #[cfg(test)]
+    #[cfg(any(test, windows))]
     pub fn f32_stereo_to_i16le(samples: &[f32]) -> Vec<u8> {
         let mut out = Vec::with_capacity(samples.len() * 2);
         for &sample in samples {
@@ -1400,7 +1400,17 @@ mod imp {
             // The phone plays up to 96 kHz, and the samples go as captured: a
             // faster output (a 192 kHz DAC) would play slow and low there. Ask
             // Windows to convert to 48 kHz instead; as before if it can't.
-            if converts_to_48k(mix.nSamplesPerSec) {
+            // Container width alone cannot distinguish packed integer PCM
+            // from float. For extensible formats use the subtype GUID's Data1.
+            let tag = if mix.wFormatTag == 0xfffe && mix.cbSize >= 22 {
+                let ext = mix_ptr.cast::<windows::Win32::Media::Audio::WAVEFORMATEXTENSIBLE>();
+                (*ext).SubFormat.data1
+            } else {
+                u32::from(mix.wFormatTag)
+            };
+            let native_float = tag == u32::from(WAVE_FORMAT_IEEE_FLOAT_TAG) && mix.wBitsPerSample == 32;
+            let native_pcm = tag == 1 && mix.wBitsPerSample == 16;
+            if converts_to_48k(mix.nSamplesPerSec) || mix.nChannels != 2 || !native_float {
                 match loopback_48k_float(&device) {
                     Ok((client, capture)) => {
                         CoTaskMemFree(Some(mix_ptr.cast()));
@@ -1416,7 +1426,11 @@ mod imp {
                     Err(e) => tracing::info!(error = %e, "can't capture the output at 48 kHz"),
                 }
             }
-            let rate = mix.nSamplesPerSec.clamp(8_000, 96_000);
+            if !(native_float || native_pcm) || !(8_000..=96_000).contains(&{ mix.nSamplesPerSec }) {
+                CoTaskMemFree(Some(mix_ptr.cast()));
+                return Err("unsupported loopback mix format".into());
+            }
+            let rate = mix.nSamplesPerSec;
             let channels = mix.nChannels.max(1) as usize;
             let bits_per_sample = mix.wBitsPerSample;
             // 10 ms shared loopback buffer in 100-ns units = 100_000.
@@ -1752,14 +1766,22 @@ mod imp {
     fn encode_f32_gated(
         floats: &[f32],
         channels: usize,
-        enhancer: &mut SpeakerEnhancer,
         silence_tail_packets: &mut u32,
     ) -> Vec<u8> {
         let frames = floats.len() / channels.max(1);
         let has_signal = floats.iter().any(|&s| s.is_finite() && s.abs() > 1e-5);
         if has_signal {
             *silence_tail_packets = 50;
-            enhancer.encode_stereo_f32(floats, channels)
+            // Preserve the captured waveform. No shelving, gain or nonlinear limiter.
+            if channels == 2 {
+                f32_stereo_to_i16le(floats)
+            } else {
+                let mut stereo = Vec::with_capacity(frames * 2);
+                for frame in floats.chunks_exact(channels) {
+                    stereo.extend([frame[0], *frame.get(1).unwrap_or(&frame[0])]);
+                }
+                f32_stereo_to_i16le(&stereo)
+            }
         } else if *silence_tail_packets > 0 {
             *silence_tail_packets -= 1;
             vec![0u8; frames * 4]
@@ -1803,7 +1825,7 @@ mod imp {
         let use_mixer = stream.is_process_loopback && bits_per_sample == 32;
         let mut watcher = use_mixer.then(SessionWatcher::new);
 
-        let mut enhancer = SpeakerEnhancer::new(rate);
+
         let (tx, mut rx) = tokio::sync::mpsc::channel::<(u32, u8, Vec<u8>)>(64);
         let send_node = node.clone();
         core_host::spawn(async move {
@@ -1857,7 +1879,7 @@ mod imp {
                 w.drain_subtractors(now);
                 while let Some(mixed) = w.mixer.pop_ready(now) {
                     let pcm_bytes =
-                        encode_f32_gated(&mixed, channels, &mut enhancer, &mut silence_tail_packets);
+                        encode_f32_gated(&mixed, channels, &mut silence_tail_packets);
                     if !pcm_bytes.is_empty()
                         && matches!(
                             tx.try_send((rate, 2, pcm_bytes)),
@@ -1898,13 +1920,18 @@ mod imp {
                         }
                     } else if bits_per_sample == 32 {
                         let floats = std::slice::from_raw_parts(data_ptr.cast::<f32>(), frames * channels);
-                        encode_f32_gated(floats, channels, &mut enhancer, &mut silence_tail_packets)
+                        encode_f32_gated(floats, channels, &mut silence_tail_packets)
                     } else if bits_per_sample == 16 {
                         let i16s = std::slice::from_raw_parts(data_ptr.cast::<i16>(), frames * channels);
                         let has_signal = i16s.iter().any(|&s| s.unsigned_abs() > 2);
                         if has_signal {
                             silence_tail_packets = 50;
-                            enhancer.encode_stereo_i16(i16s, channels)
+                            let mut pcm = Vec::with_capacity(frames * 4);
+                            for frame in i16s.chunks_exact(channels) {
+                                pcm.extend(frame[0].to_le_bytes());
+                                pcm.extend(frame.get(1).unwrap_or(&frame[0]).to_le_bytes());
+                            }
+                            pcm
                         } else if silence_tail_packets > 0 {
                             silence_tail_packets -= 1;
                             vec![0u8; frames * 4]

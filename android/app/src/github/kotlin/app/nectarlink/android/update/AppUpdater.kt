@@ -181,6 +181,7 @@ class AppUpdater(context: Context) {
         if (_channel.value == channel) return
         prefs.edit { putString(UPDATE_CHANNEL, channel.key) }
         _channel.value = channel
+        cancelAvailableNotification(clearRemembered = true)
         scope.launch { check() }
     }
 
@@ -368,6 +369,7 @@ class AppUpdater(context: Context) {
 
     /** The app is in front again: carries on an update the user was allowing. */
     fun onAppResumed() {
+        context.getSystemService(NotificationManager::class.java)?.cancel(UPDATED_ID)
         val waiting = (_state.value as? State.NeedsPermission)?.update
         if (waiting != null) {
             if (canInstall()) scope.launch { install(waiting) }
@@ -737,10 +739,12 @@ class AppUpdater(context: Context) {
 
     /** Android didn't install it. */
     internal fun installFailed() {
+        context.getSystemService(NotificationManager::class.java)?.cancel(READY_ID)
         _state.update { s -> State.Failed((s as? State.Installing)?.update, Reason.Install) }
     }
 
     internal fun installCancelled() {
+        context.getSystemService(NotificationManager::class.java)?.cancel(READY_ID)
         _state.update { s -> (s as? State.Installing)?.update?.let { State.Available(it) } ?: s }
     }
 

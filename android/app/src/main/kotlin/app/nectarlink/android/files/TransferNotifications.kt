@@ -128,19 +128,20 @@ internal object TransferNotifications {
 
     /** Shows or updates a running transfer, or removes it once it ended. */
     fun update(context: Context, transfer: Transfer, pcName: String) {
-        if (!allowed(context)) return
         val manager = NotificationManagerCompat.from(context)
         val status = transfer.status
         if (status !is TransferStatus.Running && status !is TransferStatus.Waiting && status !is TransferStatus.Paused) {
             lastPosted.remove(transfer.id)
             manager.cancel(idOf(transfer))
             ActivityNotificationGroup.transfer(context, CHANNEL_PROGRESS, idOf(transfer), false)
+            if (!allowed(context)) return
             if (status is TransferStatus.Failed) failed(context, transfer, pcName)
             if (status is TransferStatus.Done && transfer.direction == TransferDirection.OUTGOING && !transfer.recording) {
                 sent(context, transfer, pcName)
             }
             return
         }
+        if (!allowed(context)) return
         val percent = if (transfer.total == 0uL) {
             if (status is TransferStatus.Paused) 0 else 100
         } else {

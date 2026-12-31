@@ -501,6 +501,8 @@ pub fn handle_set_audio(peer: &DeviceId, volume: Option<u8>, muted: Option<bool>
         platform::audio::set_speaker_volume(level)?;
     }
     if let Some(m) = muted {
+        #[cfg(windows)]
+        crate::volume_keys::forget_burst();
         platform::audio::set_speaker_mute(m)?;
     }
     core_host::spawn(async {
@@ -518,7 +520,7 @@ pub fn handle_set_audio_by_keys(
     muted: Option<bool>,
 ) -> Result<(), String> {
     #[cfg(windows)]
-    if crate::volume_keys::press(volume, muted) {
+    if !crate::pc_audio_stream::is_enabled() && crate::volume_keys::press(volume, muted) {
         // Windows' own volume watch tells the phone where it ends up.
         return Ok(());
     }
@@ -528,6 +530,8 @@ pub fn handle_set_audio_by_keys(
 /// Plays this PC's sound on `phone`, or stops (`None`), and remembers it.
 pub fn play_on_phone(phone: Option<DeviceId>) {
     let on = phone.is_some();
+    #[cfg(windows)]
+    crate::volume_keys::forget_burst();
     crate::pc_audio_stream::set_target(phone);
     crate::pc_audio_stream::set_enabled(on);
     let _ =

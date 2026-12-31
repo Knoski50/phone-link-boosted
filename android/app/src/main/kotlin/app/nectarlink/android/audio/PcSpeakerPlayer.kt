@@ -4,7 +4,6 @@ package app.nectarlink.android.audio
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
-import android.media.audiofx.LoudnessEnhancer
 import android.os.Build
 import android.os.Process
 import android.util.Log
@@ -58,7 +57,7 @@ class PcSpeakerPlayer(
         private set
 
     fun playFrame(sampleRate: Int, channels: Int, pcm: ByteArray, pcId: String? = null) {
-        if (pcm.isEmpty() || sampleRate <= 0 || channels <= 0) return
+        if (pcm.isEmpty() || sampleRate !in 8000..96000 || channels !in 1..2 || pcm.size % (channels * 2) != 0) return
         if (pcId != null) {
             activePcId = pcId
         }
@@ -168,7 +167,6 @@ class PcSpeakerPlayer(
         }
 
         var track: AudioTrack? = null
-        var enhancer: LoudnessEnhancer? = null
         var currentRate = 0
         var currentChannels = 0
         var needsPrebuffer = true
@@ -184,14 +182,12 @@ class PcSpeakerPlayer(
                 val first = pollChunk(INACTIVITY_TIMEOUT_MS) ?: break
                 if (first.sampleRate == 0) break
 
-                if (track == null ||
-                    track.state != AudioTrack.STATE_INITIALIZED ||
+                if (track?.state != AudioTrack.STATE_INITIALIZED ||
                     currentRate != first.sampleRate ||
                     currentChannels != first.channels
                 ) {
-                    releaseTrack(track, enhancer)
+                    releaseTrack(track)
                     track = createTrack(first.sampleRate, first.channels)
-                    enhancer = track?.let { createEnhancer(it.audioSessionId) }
                     currentRate = first.sampleRate
                     currentChannels = first.channels
                     needsPrebuffer = true
@@ -226,8 +222,16 @@ class PcSpeakerPlayer(
 
                 val startedWriteNs = System.nanoTime()
                 runCatching {
-                    activeTrack.write(first.pcm, 0, first.pcm.size, AudioTrack.WRITE_BLOCKING)
+                    var offset = 0
+                    while (offset < first.pcm.size) {
+                        val written = activeTrack.write(first.pcm, offset, first.pcm.size - offset, AudioTrack.WRITE_BLOCKING)
+                        check(written > 0) { "AudioTrack write returned $written" }
+                        offset += written
+                    }
                 }.onFailure {
+                    releaseTrack(activeTrack)
+                    track = null
+                    needsPrebuffer = true
                     Log.w(TAG, "AudioTrack write failed", it)
                 }
                 val writeMs = (System.nanoTime() - startedWriteNs) / 1_000_000L
@@ -251,7 +255,7 @@ class PcSpeakerPlayer(
         } finally {
             // The track goes before a new worker can start and open another:
             // two at once can cost the fast mixer slot and stutter.
-            releaseTrack(track, enhancer)
+            releaseTrack(track)
             workerRunning.set(false)
             // If new frames arrived just as the loop exited, restart the worker.
             val hasPending = synchronized(queue) {
@@ -315,19 +319,7 @@ class PcSpeakerPlayer(
         }
     }
 
-    private fun createEnhancer(audioSessionId: Int): LoudnessEnhancer? {
-        if (audioSessionId == AudioTrack.ERROR_BAD_VALUE || audioSessionId == 0) return null
-        return runCatching {
-            LoudnessEnhancer(audioSessionId).apply {
-                // Subtle +1.5 dB (150 mB) presence lift for phone speakers.
-                setTargetGain(150)
-                enabled = true
-            }
-        }.getOrNull()
-    }
-
-    private fun releaseTrack(track: AudioTrack?, enhancer: LoudnessEnhancer?) {
-        runCatching { enhancer?.release() }
+    private fun releaseTrack(track: AudioTrack?) {
         if (track == null) return
         runCatching {
             if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {

@@ -57,7 +57,7 @@ mod com {
     pub const CLSID_NECTARLINK_SEND_MENU: GUID = GUID::from_u128(0x728fb82f_ebaf_4a6f_b8e2_64008ed454bf);
 
     /// The app the entry starts, next to this DLL.
-    const APP_EXE: &str = "nectarlink-desktop.exe";
+    const APP_EXE: &str = "MobSync.exe";
 
     /// Objects from this DLL still alive, for [`DllCanUnloadNow`].
     static ACTIVE_OBJECTS: AtomicU32 = AtomicU32::new(0);
@@ -501,7 +501,7 @@ mod com {
             unsafe {
                 let command: IExplorerCommand = factory.CreateInstance(None).unwrap();
                 assert_eq!(command.GetCanonicalName().unwrap(), CLSID_NECTARLINK_SEND_MENU);
-                assert!(text(command.GetIcon(None).unwrap()).ends_with("nectarlink-desktop.exe,0"));
+                assert!(text(command.GetIcon(None).unwrap()).ends_with("MobSync.exe,0"));
             }
             let other = GUID::from_u128(1);
             let mut raw = std::ptr::null_mut();

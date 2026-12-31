@@ -80,7 +80,20 @@ object PermissionAsks {
     /** Forgets the asks Android now allows: turned off again later, they stay quiet until a PC asks again. */
     fun settleAsked(context: Context, allowed: Set<String>) {
         loadAsked(context)
-        saveAsked(context) { askedWithout(it, allowed) }
+        saveAsked(context) { current ->
+            val remaining = askedWithout(current, allowed)
+            val pending = remaining.map { it.substringAfter('/') }.toSet()
+            (current - remaining).map { it.substringAfter('/') }.distinct().filterNot { it in pending }.forEach {
+                NotificationManagerCompat.from(context).cancel(TAG, it.hashCode())
+            }
+            remaining
+        }
+    }
+
+    fun forget(context: Context, pcId: String) {
+        loadAsked(context)
+        saveAsked(context) { entries -> entries.filterNot { it.substringAfter('/') == pcId }.toSet() }
+        NotificationManagerCompat.from(context).cancel(TAG, pcId.hashCode())
     }
 
     /** [current] with [pcId]'s ask for [what] added, or as it was for anything not [OPTIONAL]. */

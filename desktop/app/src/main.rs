@@ -930,6 +930,19 @@ fn run_setup_window(mode: setup::Mode) -> ExitCode {
 }
 
 fn main() -> ExitCode {
+    // Older update relaunchers and user shortcuts still point at the old image.
+    #[cfg(windows)]
+    if let Ok(path) = std::env::current_exe() {
+        if path.file_name().is_some_and(|s| s.eq_ignore_ascii_case(std::ffi::OsStr::new("nectarlink-desktop.exe"))) {
+            let app = path.with_file_name("MobSync.exe");
+            if app.is_file() {
+                return match std::process::Command::new(app).args(std::env::args_os().skip(1)).spawn() {
+                    Ok(_) => ExitCode::SUCCESS,
+                    Err(_) => ExitCode::FAILURE,
+                };
+            }
+        }
+    }
     #[cfg(windows)]
     if std::env::args_os().skip(1).eq([std::ffi::OsString::from(platform::doctor::FIX_FIREWALL)]) {
         return if platform::doctor::allow_this_copy() { ExitCode::SUCCESS } else { ExitCode::FAILURE };
@@ -952,7 +965,7 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     }
     if options.version {
-        println!("nectarlink-desktop {}", env!("CARGO_PKG_VERSION"));
+        println!("MobSync {}", env!("CARGO_PKG_VERSION"));
         return ExitCode::SUCCESS;
     }
     #[cfg(target_os = "linux")]
@@ -1195,17 +1208,16 @@ fn main() -> ExitCode {
         }
     });
     notification_store::start(data_dir.clone());
-    std::thread::spawn(notifications::prune_images);
+
     watch_network();
     start_toasts();
-    // The Share sheet and notification buttons, after an update (#84).
-    #[cfg(windows)]
-    platform::share_target::ensure_sparse_package(data_dir.clone());
+
     clipboard::start();
     platform::smtc::start(media::on_flyout);
+    #[cfg(not(windows))]
     platform::media_sessions::start(media::local_changed);
     deck::init(&data_dir);
-    let settings = settings::Settings::load(&data_dir);
+    let settings = startup_settings;
     // Speakers muted for a phone when MobSync last stopped come back (#1082).
     pc_mute::recover();
     pc_mute::set_wanted(settings.mute_while_watched);
@@ -1308,7 +1320,7 @@ fn main() -> ExitCode {
             }
         };
         updater::set_channel(channel);
-        updater::start();
+
         match (updated_from, options.updated) {
             (Some(previous), _) => {
                 // A new release line (0.1 to 0.2) invites to try Hive again,
@@ -1348,7 +1360,7 @@ fn main() -> ExitCode {
     // In the app's language, so after it's installed. It takes a moment and
     // nothing waits for it: the Jump List is the shell's.
     let jump_list_data_dir = options.data_dir.clone();
-    std::thread::spawn(move || platform::jumplist::register(jump_list_data_dir.as_deref()));
+
     bridge::native::ffi::keep_running_without_windows();
     bridge::native::ffi::watch_app_quit();
     // In the app's language: Quit in the macOS app menu asks like every Quit.
@@ -1375,6 +1387,20 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     }
+    #[cfg(windows)]
+    {
+        platform::media_sessions::start(media::local_changed);
+        platform::share_target::ensure_sparse_package(data_dir.clone());
+    }
+    // QML and the tray have their dependencies. Serialize independent shell
+    // and disk maintenance off the UI thread instead of competing with QML.
+    if options.data_dir.is_none() {
+        updater::start();
+    }
+    std::thread::spawn(move || {
+        platform::jumplist::register(jump_list_data_dir.as_deref());
+        notifications::prune_images();
+    });
     // Requests left while no instance was running, then this launch's own.
     for waiting in launch::drain(&data_dir) {
         if matches!(

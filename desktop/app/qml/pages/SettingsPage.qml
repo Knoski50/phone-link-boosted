@@ -3649,9 +3649,9 @@ Item {
                             readonly property bool platformExcluded: page.onMac
                             visible: !platformExcluded
                             iconPath: StrokeIcons.soundOff
-                            title: qsTr("Mute this PC while a phone plays its sound")
+                            title: Qt.platform.os === "windows" ? qsTr("Phone only while streaming PC audio") : qsTr("Mute this PC while a phone plays its sound")
                             description: Qt.platform.os === "windows"
-                                ? qsTr("With Stream PC audio to phone, Play on phone or Sound on phone. The phone still gets the sound, and this PC's speakers come back when it stops.")
+                                ? qsTr("Off plays on both devices. On silences this PC when independent capture is available and restores it when streaming ends.")
                                 : qsTr("With Play on phone or Sound on phone. The phone still gets the sound, and this PC's speakers come back when it stops.")
                             Toggle {
                                 label: qsTr("Mute this PC while a phone plays its sound")
@@ -6577,7 +6577,7 @@ Item {
                         ListRow {
                             width: parent.width
                             iconPath: StrokeIcons.heart
-                            title: qsTr("Support NectarLink")
+                            title: qsTr("Support upstream NectarLink")
                             description: qsTr("NectarLink is free and open source. If it makes your days a little easier, you can help keep it going. Thank you!")
                             Button {
                                 objectName: "supportButton"

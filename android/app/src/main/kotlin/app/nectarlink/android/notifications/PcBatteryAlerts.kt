@@ -47,6 +47,7 @@ object PcBatteryAlerts {
         var toldLow: Boolean = false,
         var toldFull: Boolean = false,
         var seen: Boolean = false,
+        var displayed: Action? = null,
     )
 
     private val watches = ConcurrentHashMap<String, Watch>()
@@ -98,7 +99,22 @@ object PcBatteryAlerts {
     fun onBattery(context: Context, id: String, name: String, battery: Battery) {
         val powered = battery.charging || battery.plugged != null
         val watch = watches.computeIfAbsent(id) { Watch() }
-        val action = synchronized(watch) { decide(battery.level.toInt(), powered, watch) }
+        val action = synchronized(watch) {
+            val level = battery.level.toInt()
+            val first = !watch.seen
+            val result = decide(level, powered, watch)
+            // Hysteresis controls re-alerting, not how long an old warning stays visible.
+            val valid = when (watch.displayed) {
+                Action.AlertFull -> powered && level >= FULL_AT
+                Action.AlertLow -> !powered && level <= LOW_AT
+                else -> false
+            }
+            when {
+                result == Action.AlertLow || result == Action.AlertFull -> result.also { watch.displayed = it }
+                first || (!valid && watch.displayed != null) -> Action.Clear.also { watch.displayed = null }
+                else -> Action.Nothing
+            }
+        }
         when (action) {
             Action.AlertLow -> show(
                 context,

@@ -3,7 +3,7 @@
 //!
 //! Runs inside `explorer.exe` (or a shell host), so every call is bounded by a
 //! short deadline, refuses any pipe server that isn't the installed
-//! `nectarlink-desktop.exe` next to this DLL running as the current user in the
+//! `MobSync.exe` next to this DLL running as the current user in the
 //! current session, and refuses any path outside this user's registered
 //! NectarLink sync roots.
 
@@ -76,7 +76,7 @@ pub enum FetchError {
 pub enum Untrusted {
     /// Server runs in another Windows session.
     Session,
-    /// Server is not the `nectarlink-desktop.exe` next to this DLL.
+    /// Server is not the `MobSync.exe` next to this DLL.
     Program,
     /// Server runs under a different account than this process.
     Account,
@@ -134,7 +134,7 @@ impl Drop for RegKey {
     }
 }
 
-/// `nectarlink-desktop.exe` in the exact directory this DLL was loaded from.
+/// `MobSync.exe` in the exact directory this DLL was loaded from.
 fn expected_server() -> Option<String> {
     let mut module = HMODULE::default();
     let anchor = expected_server as *const c_void;
@@ -154,7 +154,7 @@ fn expected_server() -> Option<String> {
         return None;
     }
     let dll = std::path::PathBuf::from(String::from_utf16_lossy(&path[..len]));
-    Some(dll.with_file_name("nectarlink-desktop.exe").to_string_lossy().to_lowercase())
+    Some(dll.with_file_name("MobSync.exe").to_string_lossy().to_lowercase())
 }
 
 fn process_image(pid: u32) -> Option<String> {
@@ -436,7 +436,7 @@ pub fn fetch_thumbnail(path: &str, cx: u32) -> Result<ThumbResponse, FetchError>
 mod tests {
     use super::*;
 
-    const IMAGE: &str = r"c:\program files\nectarlink\nectarlink-desktop.exe";
+    const IMAGE: &str = r"c:\program files\nectarlink\MobSync.exe";
     const USER: &str = "S-1-5-21-1-2-3-1001";
 
     fn ours() -> Server {
@@ -448,7 +448,7 @@ mod tests {
         assert_eq!(judge(&ours(), 1, Some(IMAGE), USER), Ok(()));
         assert_eq!(judge(&ours(), 1, Some(IMAGE), &USER.to_lowercase()), Ok(()));
         assert_eq!(judge(&ours(), 2, Some(IMAGE), USER), Err(Untrusted::Session));
-        let elsewhere = Server { image: Some(r"c:\users\me\nectarlink-desktop.exe".into()), ..ours() };
+        let elsewhere = Server { image: Some(r"c:\users\me\MobSync.exe".into()), ..ours() };
         assert_eq!(judge(&elsewhere, 1, Some(IMAGE), USER), Err(Untrusted::Program));
         assert_eq!(judge(&ours(), 1, Some(IMAGE), "S-1-5-21-1-2-3-1002"), Err(Untrusted::Account));
     }

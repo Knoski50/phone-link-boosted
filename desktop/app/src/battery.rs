@@ -31,6 +31,9 @@ static WATCHES: Mutex<Option<HashMap<DeviceId, Watch>>> = Mutex::new(None);
 
 pub fn set_enabled(on: bool) {
     ENABLED.store(on, Ordering::Relaxed);
+    if !on {
+        toast::remove_device(TOAST_GROUP);
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -104,7 +107,17 @@ fn texts(alert: Alert, battery: &Battery, name: &str) -> (String, String) {
     }
 }
 
+pub fn forget(device: DeviceId) {
+    if let Some(watches) = WATCHES.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        watches.remove(&device);
+    }
+    toast::remove(TOAST_GROUP, &device.to_string());
+}
+
 pub fn on_event(event: &NodeEvent) {
+    if let NodeEvent::DeviceRemoved(device) = event {
+        forget(*device);
+    }
     let NodeEvent::Battery { device, battery } = event else { return };
     let (low_at, full_target) =
         levels(battery, crate::settings::battery_low_threshold(), crate::settings::battery_full_threshold());
@@ -112,6 +125,10 @@ pub fn on_event(event: &NodeEvent) {
         let mut watches = WATCHES.lock().unwrap_or_else(|e| e.into_inner());
         watches.get_or_insert_default().entry(*device).or_default().update(battery, low_at, full_target)
     };
+    let powered = battery.charging || battery.plugged.is_some();
+    if (powered && battery.level < full_target) || (!powered && battery.level > low_at) {
+        toast::remove(TOAST_GROUP, &device.to_string());
+    }
     let Some(alert) = alert else { return };
     if !ENABLED.load(Ordering::Relaxed) {
         return;

@@ -47,7 +47,7 @@ const HKLM_CLSID_PREFIX: &str = r"SOFTWARE\Classes\CLSID";
 const HKLM_FRAMESERVER_PREFIX: &str =
     r"SOFTWARE\Microsoft\Windows Media Foundation\Platform\FrameServer\Sources";
 
-/// Resolves `nectarlink_vcam.dll` alongside `nectarlink-desktop.exe`.
+/// Resolves `nectarlink_vcam.dll` alongside `MobSync.exe`.
 pub fn dll_path() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     let dir = exe.parent()?;
@@ -254,7 +254,7 @@ fn unregister_directshow() -> Result<(), String> {
     delete_registration(HKEY_LOCAL_MACHINE, &format!(r"{HKLM_CLSID_PREFIX}\{}", directshow::CLSID_STR))
 }
 
-/// Launches `nectarlink-desktop.exe <arg>` elevated via `ShellExecuteExW` (`"runas"`)
+/// Launches `MobSync.exe <arg>` elevated via `ShellExecuteExW` (`"runas"`)
 /// and invokes `on_done` once the helper process exits.
 pub fn run_elevated(arg: &'static str, on_done: impl FnOnce(bool) + Send + 'static) {
     run_elevated_for_code(arg, move |code| on_done(code == Some(0)));
@@ -282,7 +282,7 @@ pub fn run_elevated_for_code(arg: &'static str, on_done: impl FnOnce(Option<u32>
     }
 }
 
-/// Runs `nectarlink-desktop.exe <arg>` elevated and waits up to a minute for
+/// Runs `MobSync.exe <arg>` elevated and waits up to a minute for
 /// its exit code: `None` when it didn't start or didn't end in time.
 fn elevated_exit_code(arg: &str) -> Option<u32> {
     let exe = std::env::current_exe().ok()?;

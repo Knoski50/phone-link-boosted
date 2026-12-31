@@ -367,9 +367,9 @@ BEGIN
       VALUE "CompanyName", "MobSync"
       VALUE "FileDescription", "MobSync"
       VALUE "FileVersion", "{version}"
-      VALUE "InternalName", "nectarlink-desktop"
+      VALUE "InternalName", "MobSync"
       VALUE "LegalCopyright", "Copyright The NectarLink contributors; GPL-3.0-or-later"
-      VALUE "OriginalFilename", "nectarlink-desktop.exe"
+      VALUE "OriginalFilename", "MobSync.exe"
       VALUE "ProductName", "MobSync"
       VALUE "ProductVersion", "{version}"
     END

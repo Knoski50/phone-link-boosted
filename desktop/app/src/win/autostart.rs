@@ -86,24 +86,24 @@ mod tests {
     #[test]
     fn starts_minimized_from_the_exe() {
         assert_eq!(
-            command(Path::new(r"C:\Program Files\MobSync\nectarlink-desktop.exe")),
-            r#""C:\Program Files\MobSync\nectarlink-desktop.exe" --minimized"#
+            command(Path::new(r"C:\Program Files\MobSync\MobSync.exe")),
+            r#""C:\Program Files\MobSync\MobSync.exe" --minimized"#
         );
     }
 
     #[test]
     fn builds_are_not_installed_copies() {
         assert!(!is_installed(Path::new(
-            r"C:\Users\me\src\nectarlink\target\release\nectarlink-desktop.exe"
+            r"C:\Users\me\src\nectarlink\target\release\MobSync.exe"
         )));
         if let Ok(dir) = std::env::var("ProgramFiles") {
-            assert!(is_installed(&Path::new(&dir).join("MobSync").join("nectarlink-desktop.exe")));
+            assert!(is_installed(&Path::new(&dir).join("MobSync").join("MobSync.exe")));
         }
     }
 
     #[test]
     fn a_copy_in_the_folder_setup_chose_is_installed() {
-        let exe = Path::new(r"D:\Apps\MobSync\nectarlink-desktop.exe");
+        let exe = Path::new(r"D:\Apps\MobSync\MobSync.exe");
         assert!(is_installed_in(exe, Some(r"d:\apps\nectarlink")));
         assert!(is_installed_in(exe, Some(r"D:\Apps\MobSync\")));
         assert!(!is_installed_in(exe, Some(r"D:\Apps\Nectar")));
